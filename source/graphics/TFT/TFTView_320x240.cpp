@@ -6950,8 +6950,9 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     lv_obj_set_height(textLabel, LV_SIZE_CONTENT);
     lv_obj_set_y(textLabel, 0);
     lv_obj_set_align(textLabel, entry.sent ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID);
-    lv_obj_add_flag(textLabel, lv_obj_flag_t(LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE |
-                                             LV_OBJ_FLAG_SCROLL_ON_FOCUS));
+    lv_obj_add_flag(textLabel, lv_obj_flag_t(LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS));
+    // Pointer focus can rebuild the chat history while a drag is starting.
+    lv_obj_remove_flag(textLabel, LV_OBJ_FLAG_CLICK_FOCUSABLE);
     lv_label_set_long_mode(textLabel, LV_LABEL_LONG_WRAP);
 
     if (entry.sent) {

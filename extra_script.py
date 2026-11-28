@@ -100,6 +100,7 @@ if font_source:
                         break
         glyphs[codepoint] = dict(
             source,
+            codepoint=codepoint,
             advance=max(1, (source["advance"] + 1) // 2),
             width=half_width,
             bitmap=bytes(bitmap),
