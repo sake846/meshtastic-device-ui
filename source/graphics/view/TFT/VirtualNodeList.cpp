@@ -208,6 +208,7 @@ void setRoleImage(const NodeRecord &record, lv_obj_t *img)
         }
     }
     NodeListRowPresentation::applyNodeImage(img, record.id, source, visualUnmessagable, true);
+    lv_image_set_scale(img, qzssNode ? (LV_SCALE_NONE * 2) / 3 : LV_SCALE_NONE);
     if (qzssNode) {
         lv_obj_set_style_image_recolor(img, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_image_recolor_opa(img, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
