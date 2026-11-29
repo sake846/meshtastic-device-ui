@@ -52,7 +52,9 @@ bool withinDuplicateWindow(uint32_t first, uint32_t second)
 bool isCurrentQzssChatMessage(const uint8_t *text, size_t size)
 {
     const std::string_view message(reinterpret_cast<const char *>(text), size);
-    return (message.starts_with("みちびきDCR") || message.starts_with("みちびきDCX")) &&
+    const bool legacyPrefix = message.starts_with("みちびきDCR") || message.starts_with("みちびきDCX");
+    const bool currentPrefix = message.starts_with("DCR ") || message.starts_with("DCX ");
+    return (legacyPrefix || currentPrefix) &&
            message.find('\n') != std::string_view::npos;
 }
 
@@ -69,7 +71,7 @@ bool isLegacyQzssChatMessage(const uint8_t *text, size_t size)
 
 bool isQzssChatMessageStart(const uint8_t *text, size_t size)
 {
-    static constexpr const char *prefixes[] = {"みちびき災危通報", "みちびきDCX"};
+    static constexpr const char *prefixes[] = {"みちびき災危通報", "みちびきDCX", "DCR ", "DCX "};
     for (const char *prefix : prefixes) {
         const size_t prefixLength = std::strlen(prefix);
         if (size >= prefixLength && std::memcmp(text, prefix, prefixLength) == 0)
