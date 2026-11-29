@@ -1481,7 +1481,7 @@ static void pagerScrollPanelKey(lv_event_t *e)
     else if (key == LV_KEY_UP)
         lv_obj_scroll_by_bounded(panel, 0, 80, LV_ANIM_ON);
     else if (key == LV_KEY_ESC || key == LV_KEY_LEFT)
-        lv_group_focus_obj(objects.settings_button);
+        lv_obj_send_event(objects.settings_button, LV_EVENT_CLICKED, nullptr);
     else
         return;
     lv_event_stop_processing(e);
@@ -2597,11 +2597,8 @@ void TFTView_320x240::ui_event_scroll_panel(lv_event_t *e)
     } else if (key == LV_KEY_UP) {
         lv_obj_scroll_by_bounded(panel, 0, scroll_step, LV_ANIM_ON);
     }
-    if (key == LV_KEY_ESC || key == LV_KEY_LEFT) {
-        input_policy::InputContextState::instance().setFocusSemantic(input_policy::FocusSemantic::Unknown);
-        THIS->setInputGroup(groups.mainButtons);
-        lv_obj_t *target = THIS->lastMainButton ? THIS->lastMainButton : objects.home_button;
-        lv_group_focus_obj(target);
+    if (key == LV_KEY_ESC || key == LV_KEY_BACKSPACE || key == LV_KEY_LEFT) {
+        THIS->ui_set_active(objects.settings_button, objects.controller_panel, objects.top_settings_panel);
         lv_event_stop_processing(e);
         return;
     }

@@ -284,7 +284,6 @@ void VirtualNodeList::createRowPool()
         lv_obj_set_pos(row.img, -5, 3);
         lv_obj_set_size(row.img, 32, 32);
         lv_image_set_src(row.img, &img_node_client_image);
-        lv_image_set_pivot(row.img, 0, 0);
         lv_obj_clear_flag(row.img, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_align(row.img, LV_ALIGN_TOP_LEFT, LV_PART_MAIN);
         lv_obj_set_style_radius(row.img, 6, LV_PART_MAIN);
