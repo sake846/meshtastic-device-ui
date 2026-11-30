@@ -6913,7 +6913,7 @@ void TFTView_320x240::addMessage(lv_obj_t *container, uint32_t msgTime, uint32_t
     appendChatEntry(container, std::move(entry));
 }
 
-lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry)
+lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry, int32_t &maxBubbleWidth)
 {
     // Ensure all dynamically created widgets go to the panel content group
     GroupGuard group_guard(defaultPanelGroup);
@@ -6942,8 +6942,10 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
 
     lv_obj_t *textLabel = lv_label_create(hiddenPanel);
     lv_group_add_obj(defaultPanelGroup, textLabel);
-    lv_obj_update_layout(hiddenPanel);
-    const int32_t maxBubbleWidth = lv_obj_get_content_width(hiddenPanel) * 80 / 100;
+    if (maxBubbleWidth < 0) {
+        lv_obj_update_layout(hiddenPanel);
+        maxBubbleWidth = lv_obj_get_content_width(hiddenPanel) * 80 / 100;
+    }
     lv_obj_set_height(textLabel, LV_SIZE_CONTENT);
     lv_obj_set_y(textLabel, 0);
     lv_obj_set_align(textLabel, entry.sent ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID);
@@ -7061,7 +7063,8 @@ void TFTView_320x240::appendChatEntry(lv_obj_t *container, ChatHistory::Entry en
         evacuateChatFocus(oldest, !isDefaultPanelGroupActive());
         lv_obj_delete(oldest);
     }
-    auto *newest = createChatBubble(container, history.at(history.last() - 1));
+    int32_t maxBubbleWidth = -1;
+    auto *newest = createChatBubble(container, history.at(history.last() - 1), maxBubbleWidth);
     placeMessageInputAfterChat(container);
     lv_obj_update_layout(container);
     lv_obj_scroll_to_view(newest, LV_ANIM_ON);
@@ -7107,8 +7110,9 @@ void TFTView_320x240::renderChat(lv_obj_t *container, bool follow, size_t previo
         evacuateChatFocus(container, !panelGroupActive || focusedIndex >= 0);
     }
     lv_obj_clean(container);
+    int32_t maxBubbleWidth = -1;
     for (size_t index = history.first(); index < history.last(); ++index)
-        createChatBubble(container, history.at(index));
+        createChatBubble(container, history.at(index), maxBubbleWidth);
     lv_obj_update_layout(container);
     if ((follow || scroll == INT32_MAX) && lv_obj_get_child_count(container))
         lv_obj_scroll_to_view(lv_obj_get_child(container, -1), LV_ANIM_OFF);
@@ -7155,11 +7159,12 @@ void TFTView_320x240::shiftChat(lv_obj_t *container, bool older)
             evacuateChatFocus(container, !panelGroupActive || restoreFocus);
     }
 
+    int32_t maxBubbleWidth = -1;
     if (older) {
         for (size_t index = previousLast; index > history.last(); --index)
             lv_obj_delete(lv_obj_get_child(container, -1));
         for (size_t index = history.first(); index < previousFirst; ++index) {
-            auto *bubble = createChatBubble(container, history.at(index));
+            auto *bubble = createChatBubble(container, history.at(index), maxBubbleWidth);
             lv_obj_move_to_index(bubble, index - history.first());
         }
         // LVGL adds focus targets at the end, independently of child order.
@@ -7171,7 +7176,7 @@ void TFTView_320x240::shiftChat(lv_obj_t *container, bool older)
         for (size_t index = previousFirst; index < history.first(); ++index)
             lv_obj_delete(lv_obj_get_child(container, 0));
         for (size_t index = previousLast; index < history.last(); ++index)
-            createChatBubble(container, history.at(index));
+            createChatBubble(container, history.at(index), maxBubbleWidth);
     }
     placeMessageInputAfterChat(container);
     lv_obj_update_layout(container);

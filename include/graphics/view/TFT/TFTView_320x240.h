@@ -382,7 +382,7 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
     void eraseChat(uint32_t channelOrNode);
     void clearChatHistory(void);
     void appendChatEntry(lv_obj_t *container, ChatHistory::Entry entry);
-    lv_obj_t *createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry);
+    lv_obj_t *createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry, int32_t &maxBubbleWidth);
     void renderChat(lv_obj_t *container, bool follow = false, size_t previousFirst = SIZE_MAX);
     void updateChatStatus(uint32_t channelOrNode, uint32_t requestId, LogMessage::MsgStatus status);
     void textMessageStatus(uint32_t requestId, LogMessage::MsgStatus status) override;
