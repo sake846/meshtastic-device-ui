@@ -87,6 +87,13 @@ if font_source:
         glyph["bitmap_offset"] = len(bitmap)
         bitmap.extend(glyph["bitmap"])
 
+    metric_fields = ("advance", "width", "height", "bitmap_stride", "offset_x", "offset_y")
+    first = selected[0]
+    compact = selected[-1]["codepoint"] <= 0xFFFF and all(
+        all(glyph[field] == first[field] for field in metric_fields) for glyph in selected
+    )
+    bitmap_offset = "dsc->gid.index * glyph.bitmapStride * glyph.height" if compact else "glyph.bitmapOffset"
+
     header_lines = [
         "#pragma once",
         "#include <lvgl.h>",
@@ -94,18 +101,33 @@ if font_source:
         "#include <cstdint>",
         "extern const lv_font_t ui_font_montserrat_14;",
         "namespace {",
-        "struct DeviceUiJapaneseGlyph { uint32_t codepoint, bitmapOffset; uint16_t advance, width, height, bitmapStride; int16_t offsetX, offsetY; };",
-        "static const uint8_t deviceUiJapaneseBitmap[] = {",
     ]
+    if compact:
+        header_lines.extend([
+            "struct DeviceUiJapaneseGlyph {",
+            "    uint16_t codepoint;",
+            f"    static constexpr uint16_t advance = {first['advance']}, width = {first['width']},",
+            f"                              height = {first['height']}, bitmapStride = {first['bitmap_stride']};",
+            f"    static constexpr int16_t offsetX = {first['offset_x']}, offsetY = {first['offset_y']};",
+            "};",
+        ])
+    else:
+        header_lines.append(
+            "struct DeviceUiJapaneseGlyph { uint32_t codepoint, bitmapOffset; uint16_t advance, width, height, bitmapStride; int16_t offsetX, offsetY; };"
+        )
+    header_lines.append("static const uint8_t deviceUiJapaneseBitmap[] = {")
     for offset in range(0, len(bitmap), 24):
         header_lines.append("    " + ", ".join(f"0x{byte:02X}" for byte in bitmap[offset : offset + 24]) + ",")
     header_lines.append("};")
     header_lines.append("static const DeviceUiJapaneseGlyph deviceUiJapaneseGlyphs[] = {")
     for glyph in selected:
-        header_lines.append(
-            f"    {{{glyph['codepoint']}u, {glyph['bitmap_offset']}u, {glyph['advance']}, {glyph['width']}, "
-            f"{glyph['height']}, {glyph['bitmap_stride']}, {glyph['offset_x']}, {glyph['offset_y']}}},"
-        )
+        if compact:
+            header_lines.append(f"    {{{glyph['codepoint']}u}},")
+        else:
+            header_lines.append(
+                f"    {{{glyph['codepoint']}u, {glyph['bitmap_offset']}u, {glyph['advance']}, {glyph['width']}, "
+                f"{glyph['height']}, {glyph['bitmap_stride']}, {glyph['offset_x']}, {glyph['offset_y']}}},"
+            )
     header_lines.extend([
         "};",
         "static bool deviceUiJapaneseGetGlyphDsc(const lv_font_t *, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t)",
@@ -129,7 +151,7 @@ if font_source:
         "    const DeviceUiJapaneseGlyph &glyph = deviceUiJapaneseGlyphs[dsc->gid.index];",
         "    const uint32_t outStride = drawBuf->header.stride;",
         "    if (outStride < glyph.width) return nullptr;",
-        "    const uint8_t *source = deviceUiJapaneseBitmap + glyph.bitmapOffset;",
+        f"    const uint8_t *source = deviceUiJapaneseBitmap + {bitmap_offset};",
         "    for (uint16_t y = 0; y < glyph.height; ++y) {",
         "        uint8_t *row = drawBuf->data + y * outStride;",
         "        for (uint16_t x = 0; x < glyph.width; ++x)",

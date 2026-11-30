@@ -7137,16 +7137,52 @@ void TFTView_320x240::shiftChat(lv_obj_t *container, bool older)
         return;
     auto &history = found->second;
     const size_t previousFirst = history.first();
-    const size_t anchor = older ? previousFirst : history.last() - 1;
-    auto *panel = lv_obj_get_child(container, anchor - previousFirst);
-    const int32_t previousY = lv_obj_get_y(panel) - lv_obj_get_scroll_y(container);
+    const size_t previousLast = history.last();
+    auto *anchor = lv_obj_get_child(container, older ? 0 : -1);
+    const int32_t previousY = lv_obj_get_y(anchor) - lv_obj_get_scroll_y(container);
     if (!(older ? history.older() : history.newer()))
         return;
+
     updatingChat = true;
-    renderChat(container, false, previousFirst);
-    updatingChat = true;
-    auto *replacement = lv_obj_get_child(container, anchor - history.first());
-    lv_obj_scroll_to_y(container, lv_obj_get_y(replacement) - previousY, LV_ANIM_OFF);
+    auto *focused = lv_group_get_focused(defaultPanelGroup);
+    const bool panelGroupActive = isDefaultPanelGroupActive();
+    bool restoreFocus = false;
+    if (focused && isInside(focused, container)) {
+        const size_t index = previousFirst + lv_obj_get_index(lv_obj_get_parent(focused));
+        const bool retained = index >= history.first() && index < history.last();
+        restoreFocus = older && retained;
+        if (older || !retained)
+            evacuateChatFocus(container, !panelGroupActive || restoreFocus);
+    }
+
+    if (older) {
+        for (size_t index = previousLast; index > history.last(); --index)
+            lv_obj_delete(lv_obj_get_child(container, -1));
+        for (size_t index = history.first(); index < previousFirst; ++index) {
+            auto *bubble = createChatBubble(container, history.at(index));
+            lv_obj_move_to_index(bubble, index - history.first());
+        }
+        // LVGL adds focus targets at the end, independently of child order.
+        for (size_t index = previousFirst; index < history.last(); ++index) {
+            auto *bubble = lv_obj_get_child(container, index - history.first());
+            lv_group_add_obj(defaultPanelGroup, lv_obj_get_child(bubble, 0));
+        }
+    } else {
+        for (size_t index = previousFirst; index < history.first(); ++index)
+            lv_obj_delete(lv_obj_get_child(container, 0));
+        for (size_t index = previousLast; index < history.last(); ++index)
+            createChatBubble(container, history.at(index));
+    }
+    placeMessageInputAfterChat(container);
+    lv_obj_update_layout(container);
+    if (restoreFocus) {
+        lv_group_focus_obj(focused);
+        if (!panelGroupActive) {
+            lv_obj_remove_state(focused, static_cast<lv_state_t>(LV_STATE_FOCUSED | LV_STATE_FOCUS_KEY));
+            lv_obj_invalidate(focused);
+        }
+    }
+    lv_obj_scroll_to_y(container, lv_obj_get_y(anchor) - previousY, LV_ANIM_OFF);
     history.scrollY = lv_obj_get_scroll_y(container);
     updatingChat = false;
 }
