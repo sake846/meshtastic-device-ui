@@ -3990,11 +3990,18 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
 
         lv_dropdown_set_selected(objects.settings_ringtone_dropdown, THIS->db.uiConfig.ring_tone_id - 1);
 #if defined(USE_I2S_BUZZER)
+#if defined(HAS_DRV2605)
+        constexpr int alertVolumeLabelY = 94;
+        constexpr int alertVolumeSliderY = 122;
+#else
+        constexpr int alertVolumeLabelY = 64;
+        constexpr int alertVolumeSliderY = 92;
+#endif
         if (!alertVolumeSlider) {
             alertVolumeLabel = lv_label_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeLabel, 10, 94);
+            lv_obj_set_pos(alertVolumeLabel, 10, alertVolumeLabelY);
             alertVolumeSlider = lv_slider_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), 122);
+            lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), alertVolumeSliderY);
             lv_obj_set_size(alertVolumeSlider, LV_PCT(80), 10);
             lv_slider_set_range(alertVolumeSlider, 0, 100);
             lv_obj_set_style_bg_image_src(alertVolumeSlider, &img_knob_logo_image, LV_PART_KNOB | LV_STATE_DEFAULT);
