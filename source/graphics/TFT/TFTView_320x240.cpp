@@ -98,6 +98,9 @@ static void sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t
                            nodeId);
 }
 #endif
+static lv_obj_t *keyboardBacklightSwitch = nullptr;
+static bool originalKeyboardBacklight = false;
+static lv_obj_t *alertVibrationSwitch = nullptr;
 
 #if defined(HAS_QZSS_DCR)
 static lv_obj_t *muiM10QzssLabel = nullptr;
@@ -3746,6 +3749,49 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
         lv_snprintf(buf, sizeof(buf), _("Brightness: %d%%"), brightness);
         lv_label_set_text(objects.settings_brightness_label, buf);
         lv_slider_set_value(objects.brightness_slider, brightness, LV_ANIM_OFF);
+        if (THIS->displaydriver->hasKeyboardBacklightControl()) {
+            if (!keyboardBacklightSwitch) {
+                lv_obj_t *label = lv_label_create(objects.settings_brightness_panel);
+                lv_obj_set_pos(label, 10, 54);
+                lv_obj_set_size(label, 140, LV_SIZE_CONTENT);
+                lv_label_set_text(label, _("Keyboard Backlight"));
+
+                keyboardBacklightSwitch = lv_switch_create(objects.settings_brightness_panel);
+                lv_obj_set_pos(keyboardBacklightSwitch, 155, 52);
+                lv_obj_set_size(keyboardBacklightSwitch, 50, 25);
+                lv_obj_add_flag(keyboardBacklightSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0xb4b4b4), LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_width(keyboardBacklightSwitch, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_color(keyboardBacklightSwitch, lv_color_hex(0x606060), LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0xffffff), LV_PART_KNOB | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_CHECKED);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_PRESSED);
+                lv_obj_add_event_cb(
+                    keyboardBacklightSwitch,
+                    [](lv_event_t *event) {
+                        auto *toggle = static_cast<lv_obj_t *>(lv_event_get_target(event));
+                        THIS->displaydriver->setKeyboardBacklightEnabled(lv_obj_has_state(toggle, LV_STATE_CHECKED));
+                    },
+                    LV_EVENT_VALUE_CHANGED, nullptr);
+
+                if (lv_group_t *group = lv_obj_get_group(objects.brightness_slider)) {
+                    lv_group_remove_obj(objects.brightness_slider);
+                    lv_group_remove_obj(objects.obj10__ok_button_w);
+                    lv_group_remove_obj(objects.obj10__cancel_button_w);
+                    lv_group_add_obj(group, objects.brightness_slider);
+                    lv_group_add_obj(group, keyboardBacklightSwitch);
+                    lv_group_add_obj(group, objects.obj10__ok_button_w);
+                    lv_group_add_obj(group, objects.obj10__cancel_button_w);
+                }
+            }
+            originalKeyboardBacklight = THIS->displaydriver->isKeyboardBacklightEnabled();
+            if (originalKeyboardBacklight)
+                lv_obj_add_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+            else
+                lv_obj_remove_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+            lv_obj_set_y(objects.settings_brightness_panel, LV_PCT(15));
+            lv_obj_set_height(objects.settings_brightness_panel, 140);
+        }
         lv_obj_remove_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
         lv_group_focus_obj(objects.brightness_slider);
         THIS->disablePanel(objects.controller_panel);
@@ -3867,6 +3913,35 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
         } else {
             lv_obj_remove_state(objects.settings_alert_buzzer_switch, LV_STATE_CHECKED);
         }
+#ifdef HAS_DRV2605
+        if (!alertVibrationSwitch) {
+            lv_obj_t *label = lv_label_create(objects.settings_alert_buzzer_panel);
+            lv_obj_set_pos(label, 10, 65);
+            lv_obj_set_size(label, 140, LV_SIZE_CONTENT);
+            lv_label_set_text(label, _("Vibration"));
+
+            alertVibrationSwitch = lv_switch_create(objects.settings_alert_buzzer_panel);
+            lv_obj_set_pos(alertVibrationSwitch, 155, 60);
+            lv_obj_set_size(alertVibrationSwitch, 50, 25);
+            lv_obj_add_flag(alertVibrationSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0xb4b4b4), LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_border_width(alertVibrationSwitch, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_border_color(alertVibrationSwitch, lv_color_hex(0x606060), LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0xffffff), LV_PART_KNOB | LV_STATE_DEFAULT);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_CHECKED);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_PRESSED);
+        }
+        if (THIS->db.module_config.external_notification.alert_message_vibra)
+            lv_obj_add_state(alertVibrationSwitch, LV_STATE_CHECKED);
+        else
+            lv_obj_remove_state(alertVibrationSwitch, LV_STATE_CHECKED);
+#endif
+        lv_obj_set_y(objects.settings_alert_buzzer_panel, LV_PCT(4));
+#if defined(USE_I2S_BUZZER)
+        lv_obj_set_height(objects.settings_alert_buzzer_panel, 205);
+#else
+        lv_obj_set_height(objects.settings_alert_buzzer_panel, 160);
+#endif
         // populate dropdown
         if (lv_dropdown_get_option_count(objects.settings_ringtone_dropdown) <= 1) {
             for (int i = 2; i < numRingtones; i++) {
@@ -3877,11 +3952,10 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
         lv_dropdown_set_selected(objects.settings_ringtone_dropdown, THIS->db.uiConfig.ring_tone_id - 1);
 #if defined(USE_I2S_BUZZER)
         if (!alertVolumeSlider) {
-            lv_obj_set_height(objects.settings_alert_buzzer_panel, 180);
             alertVolumeLabel = lv_label_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeLabel, 10, 64);
+            lv_obj_set_pos(alertVolumeLabel, 10, 94);
             alertVolumeSlider = lv_slider_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), 92);
+            lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), 122);
             lv_obj_set_size(alertVolumeSlider, LV_PCT(80), 10);
             lv_slider_set_range(alertVolumeSlider, 0, 100);
             lv_obj_set_style_bg_image_src(alertVolumeSlider, &img_knob_logo_image, LV_PART_KNOB | LV_STATE_DEFAULT);
@@ -3915,6 +3989,9 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
             lv_obj_t *focusOrder[] = {
                 objects.settings_alert_buzzer_switch,
                 objects.settings_ringtone_dropdown,
+#ifdef HAS_DRV2605
+                alertVibrationSwitch,
+#endif
 #if defined(USE_I2S_BUZZER)
                 alertVolumeSlider,
 #endif
@@ -6441,6 +6518,9 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
                 THIS->db.uiConfig.screen_brightness = value;
                 THIS->controller->storeUIConfig(THIS->db.uiConfig);
             }
+            if (keyboardBacklightSwitch)
+                THIS->displaydriver->setKeyboardBacklightEnabled(
+                    lv_obj_has_state(keyboardBacklightSwitch, LV_STATE_CHECKED));
             lv_obj_add_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
             lv_group_focus_obj(objects.basic_settings_brightness_button);
             break;
@@ -6504,6 +6584,7 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
         case eAlertBuzzer: {
             meshtastic_ModuleConfig_ExternalNotificationConfig &config = THIS->db.module_config.external_notification;
             int tone = lv_dropdown_get_selected(objects.settings_ringtone_dropdown) + 1;
+            bool notificationConfigChanged = false;
 
             bool alert_message = lv_obj_has_state(objects.settings_alert_buzzer_switch, LV_STATE_CHECKED);
             if ((!config.enabled || !config.alert_message_buzzer) && alert_message) {
@@ -6518,11 +6599,22 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
 #endif
                 }
                 THIS->notifyReboot(true);
-                THIS->controller->sendConfig(meshtastic_ModuleConfig_ExternalNotificationConfig{config}, THIS->ownNode);
+                notificationConfigChanged = true;
             } else if (!alert_message && config.alert_message_buzzer) {
                 config.alert_message_buzzer = false;
-                THIS->controller->sendConfig(meshtastic_ModuleConfig_ExternalNotificationConfig{config}, THIS->ownNode);
+                notificationConfigChanged = true;
             }
+#ifdef HAS_DRV2605
+            bool alert_message_vibra = lv_obj_has_state(alertVibrationSwitch, LV_STATE_CHECKED);
+            if (config.alert_message_vibra != alert_message_vibra) {
+                config.alert_message_vibra = alert_message_vibra;
+                if (alert_message_vibra)
+                    config.enabled = true;
+                notificationConfigChanged = true;
+            }
+#endif
+            if (notificationConfigChanged)
+                THIS->controller->sendConfig(meshtastic_ModuleConfig_ExternalNotificationConfig{config}, THIS->ownNode);
 
             // the banner setting is not part of this dialog and stays untouched
             THIS->db.uiConfig.alert_enabled = alert_message;
@@ -6710,6 +6802,8 @@ void TFTView_320x240::ui_event_cancel(lv_event_t *e)
             // revert to old brightness value
             uint32_t old_brightness = THIS->db.uiConfig.screen_brightness;
             THIS->displaydriver->setBrightness((uint8_t)old_brightness);
+            if (keyboardBacklightSwitch)
+                THIS->displaydriver->setKeyboardBacklightEnabled(originalKeyboardBacklight);
             break;
         }
         case TFTView_320x240::eTheme: {
