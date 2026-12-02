@@ -29,6 +29,7 @@
 #include "graphics/view/TFT/Themes.h"
 #include "images.h"
 #include "input/DiacriticRotation.h"
+#include "input/I2CKeyboardInputDriver.h"
 #include "input/InputDriver.h"
 #include "input/KeypadReleaseGuard.h"
 #include "input/policy/InputContextState.h"
@@ -1897,6 +1898,13 @@ void TFTView_320x240::updateTheme(void)
 
 void TFTView_320x240::ui_events_init(void)
 {
+    if (displaydriver->hasKeyboardBacklightControl()) {
+        DisplayDriver *driver = displaydriver;
+        TLoraPagerKeyboardInputDriver::setBacklightToggleCallback([driver]() {
+            driver->setKeyboardBacklightEnabled(!driver->isKeyboardBacklightEnabled());
+        });
+    }
+
     // just a test to implement callback via non-static lambda function
     auto ui_event_HomeButton = [](lv_event_t *e) {
         lv_event_code_t event_code = lv_event_get_code(e);
@@ -2617,9 +2625,12 @@ void TFTView_320x240::setMapInputState(input_policy::FocusSemantic semantic)
 {
     const auto previous = input_policy::InputContextState::instance().getSnapshot().focusSemantic;
     const bool controls = semantic == input_policy::FocusSemantic::MapControls;
+    const bool keyboardFocus = inputdriver->hasKeyboardDevice() || inputdriver->hasEncoderDevice();
+    if (keyboardFocus && lv_obj_get_group(objects.map_panel) != defaultPanelGroup)
+        lv_group_add_obj(defaultPanelGroup, objects.map_panel);
     if (controls)
         showMapControls(true);
-    lv_group_focus_obj(objects.nav_button);
+    lv_group_focus_obj(controls || !keyboardFocus ? objects.nav_button : objects.map_panel);
     if (!controls) {
         if (semantic == input_policy::FocusSemantic::MapZoom) {
             lv_obj_set_flag(objects.navigation_panel, LV_OBJ_FLAG_HIDDEN, false);
@@ -2716,6 +2727,30 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
         case LV_KEY_RIGHT:
             e->user_data = (void *)scrollRight;
             lv_obj_send_event(objects.arrow_right_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'w':
+        case 'W':
+            lv_obj_send_event(objects.arrow_up_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 's':
+        case 'S':
+            lv_obj_send_event(objects.arrow_down_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'a':
+        case 'A':
+            lv_obj_send_event(objects.arrow_left_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'd':
+        case 'D':
+            lv_obj_send_event(objects.arrow_right_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'e':
+        case 'E':
+            lv_obj_send_event(objects.zoom_in_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'q':
+        case 'Q':
+            lv_obj_send_event(objects.zoom_out_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_NEXT:
         case 0x21: // KEY_PAGE_UP

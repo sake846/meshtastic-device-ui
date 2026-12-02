@@ -13,6 +13,7 @@
 #include "util/ILog.h"
 #include <Arduino.h>
 #include <Wire.h>
+#include <utility>
 
 // for use with input policy processing
 static std::shared_ptr<input_policy::InputPipeline> matrixPipeline;
@@ -205,6 +206,7 @@ static void pagerKeyboardWriteRegister(uint8_t address, uint8_t reg, uint8_t val
 
 static uint8_t pagerKeyboardModifiers = 0;
 bool pagerFunctionModifierActive = false;
+static TLoraPagerKeyboardInputDriver::BacklightToggleCallback pagerBacklightToggleCallback;
 
 void pagerClearFunctionModifier()
 {
@@ -235,6 +237,11 @@ void TLoraPagerKeyboardInputDriver::setJapaneseImeTarget(lv_obj_t *textarea)
 
 TLoraPagerKeyboardInputDriver::TLoraPagerKeyboardInputDriver(uint8_t address) : TCA8418KeyboardInputDriver(address)
 {
+}
+
+void TLoraPagerKeyboardInputDriver::setBacklightToggleCallback(BacklightToggleCallback callback)
+{
+    pagerBacklightToggleCallback = std::move(callback);
 }
 
 void TLoraPagerKeyboardInputDriver::init(void)
@@ -301,6 +308,11 @@ void TLoraPagerKeyboardInputDriver::readKeyboard(uint8_t address, lv_indev_t *in
             pagerFunctionModifierActive = (pagerKeyboardModifiers & 0x02) != 0;
         } else if (keyIndex == 28) {
             pagerKeyboardModifiers ^= 0x01;
+        } else if (keyIndex == 19 && (pagerKeyboardModifiers & 0x02)) {
+            if (pagerBacklightToggleCallback)
+                pagerBacklightToggleCallback();
+            pagerKeyboardModifiers = 0;
+            pagerFunctionModifierActive = false;
         } else if (keyIndex == 19 || keyIndex == 29) {
             const bool back = !textArea || (pagerKeyboardModifiers & 0x02);
             pagerKeyboardModifiers = 0;
