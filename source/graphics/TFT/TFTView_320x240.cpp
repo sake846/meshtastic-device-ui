@@ -111,7 +111,13 @@ static void muiRefreshQzssStatus()
     if (!muiM10QzssLabel)
         return;
 
-    char status[96] = "#808080 M10:NONE QZSS:-- DCR:--#";
+#if defined(MESHTASTIC_DEVICE_UI_HIDE_QZSS_DCR_LABEL)
+    constexpr char dcrLabel[] = "";
+#else
+    constexpr char dcrLabel[] = "DCR:";
+#endif
+    char status[96];
+    std::snprintf(status, sizeof(status), "#808080 M10:NONE QZSS:-- %s--#", dcrLabel);
     if (QzssDcr::isUbloxM10Detected()) {
         const bool enabled = QzssDcr::isEnabled();
         QzssDcr::SatelliteStatus satellites[QzssDcr::MAX_QZSS_SATELLITES] = {};
@@ -121,7 +127,8 @@ static void muiRefreshQzssStatus()
         const char *qzssColor = "808080";
         const char *dcrColor = "808080";
         char qzssStatus[16] = "QZSS:--";
-        char dcrStatus[32] = "DCR:--";
+        char dcrStatus[32];
+        std::snprintf(dcrStatus, sizeof(dcrStatus), "%s--", dcrLabel);
         if (enabled) {
             if (!hasReport) {
                 qzssColor = "FFAB00";
@@ -138,14 +145,14 @@ static void muiRefreshQzssStatus()
             uint8_t ageSeconds = 0;
             if (QzssDcr::getCapturedSatellite(capturedSvId, &ageSeconds)) {
                 dcrColor = "00C853";
-                std::snprintf(dcrStatus, sizeof(dcrStatus), "DCR:RX Q%u %us", static_cast<unsigned>(capturedSvId),
+                std::snprintf(dcrStatus, sizeof(dcrStatus), "%sRX Q%u %us", dcrLabel, static_cast<unsigned>(capturedSvId),
                               static_cast<unsigned>(ageSeconds));
             } else {
                 dcrColor = "FFAB00";
-                std::snprintf(dcrStatus, sizeof(dcrStatus), "DCR:WAIT");
+                std::snprintf(dcrStatus, sizeof(dcrStatus), "%sWAIT", dcrLabel);
             }
         } else {
-            std::snprintf(dcrStatus, sizeof(dcrStatus), "DCR:OFF");
+            std::snprintf(dcrStatus, sizeof(dcrStatus), "%sOFF", dcrLabel);
         }
 
         std::snprintf(status, sizeof(status), "#00C853 M10:OK# #%s %s# #%s %s#", qzssColor, qzssStatus, dcrColor, dcrStatus);
@@ -1485,7 +1492,7 @@ static void pagerScrollPanelKey(lv_event_t *e)
     else if (key == LV_KEY_UP)
         lv_obj_scroll_by_bounded(panel, 0, 80, LV_ANIM_ON);
     else if (key == LV_KEY_ESC || key == LV_KEY_LEFT)
-        lv_group_focus_obj(objects.settings_button);
+        lv_obj_send_event(objects.settings_button, LV_EVENT_CLICKED, nullptr);
     else
         return;
     lv_event_stop_processing(e);
@@ -2608,11 +2615,8 @@ void TFTView_320x240::ui_event_scroll_panel(lv_event_t *e)
     } else if (key == LV_KEY_UP) {
         lv_obj_scroll_by_bounded(panel, 0, scroll_step, LV_ANIM_ON);
     }
-    if (key == LV_KEY_ESC || key == LV_KEY_LEFT) {
-        input_policy::InputContextState::instance().setFocusSemantic(input_policy::FocusSemantic::Unknown);
-        THIS->setInputGroup(groups.mainButtons);
-        lv_obj_t *target = THIS->lastMainButton ? THIS->lastMainButton : objects.home_button;
-        lv_group_focus_obj(target);
+    if (key == LV_KEY_ESC || key == LV_KEY_BACKSPACE || key == LV_KEY_LEFT) {
+        THIS->ui_set_active(objects.settings_button, objects.controller_panel, objects.top_settings_panel);
         lv_event_stop_processing(e);
         return;
     }
@@ -7045,7 +7049,7 @@ void TFTView_320x240::addMessage(lv_obj_t *container, uint32_t msgTime, uint32_t
     appendChatEntry(container, std::move(entry));
 }
 
-lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry)
+lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry, int32_t &maxBubbleWidth)
 {
     // Ensure all dynamically created widgets go to the panel content group
     GroupGuard group_guard(defaultPanelGroup);
@@ -7074,15 +7078,16 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
 
     lv_obj_t *textLabel = lv_label_create(hiddenPanel);
     lv_group_add_obj(defaultPanelGroup, textLabel);
-    lv_obj_update_layout(hiddenPanel);
-    const int32_t maxBubbleWidth = lv_obj_get_content_width(hiddenPanel) * 80 / 100;
-    lv_obj_set_width(textLabel, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_width(textLabel, maxBubbleWidth, LV_PART_MAIN);
+    if (maxBubbleWidth < 0) {
+        lv_obj_update_layout(hiddenPanel);
+        maxBubbleWidth = lv_obj_get_content_width(hiddenPanel) * 80 / 100;
+    }
     lv_obj_set_height(textLabel, LV_SIZE_CONTENT);
     lv_obj_set_y(textLabel, 0);
     lv_obj_set_align(textLabel, entry.sent ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID);
-    lv_obj_add_flag(textLabel, lv_obj_flag_t(LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE |
-                                             LV_OBJ_FLAG_SCROLL_ON_FOCUS));
+    lv_obj_add_flag(textLabel, lv_obj_flag_t(LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS));
+    // Pointer focus can rebuild the chat history while a drag is starting.
+    lv_obj_remove_flag(textLabel, LV_OBJ_FLAG_CLICK_FOCUSABLE);
     lv_label_set_long_mode(textLabel, LV_LABEL_LONG_WRAP);
 
     if (entry.sent) {
@@ -7095,7 +7100,15 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
     lv_obj_set_style_text_font(textLabel, messageFont, LV_PART_MAIN | LV_STATE_DEFAULT);
 #endif
+    // The thicker focus border takes space from the padding so the text stays in place.
+    lv_obj_set_style_pad_all(textLabel, entry.sent ? 1 : 0, LV_PART_MAIN | LV_STATE_FOCUS_KEY);
     lv_label_set_text(textLabel, buf);
+
+    const int32_t horizontalSpace =
+        lv_obj_get_style_space_left(textLabel, LV_PART_MAIN) + lv_obj_get_style_space_right(textLabel, LV_PART_MAIN);
+    // With LV_SIZE_CONTENT, LVGL measures wrapping before subtracting padding and borders.
+    if (lv_obj_get_self_width(textLabel) + horizontalSpace >= maxBubbleWidth)
+        lv_obj_set_width(textLabel, maxBubbleWidth);
 
     switch (entry.status) {
     case LogMessage::eHeard:
@@ -7186,7 +7199,8 @@ void TFTView_320x240::appendChatEntry(lv_obj_t *container, ChatHistory::Entry en
         evacuateChatFocus(oldest, !isDefaultPanelGroupActive());
         lv_obj_delete(oldest);
     }
-    auto *newest = createChatBubble(container, history.at(history.last() - 1));
+    int32_t maxBubbleWidth = -1;
+    auto *newest = createChatBubble(container, history.at(history.last() - 1), maxBubbleWidth);
     placeMessageInputAfterChat(container);
     lv_obj_update_layout(container);
     lv_obj_scroll_to_view(newest, LV_ANIM_ON);
@@ -7232,8 +7246,9 @@ void TFTView_320x240::renderChat(lv_obj_t *container, bool follow, size_t previo
         evacuateChatFocus(container, !panelGroupActive || focusedIndex >= 0);
     }
     lv_obj_clean(container);
+    int32_t maxBubbleWidth = -1;
     for (size_t index = history.first(); index < history.last(); ++index)
-        createChatBubble(container, history.at(index));
+        createChatBubble(container, history.at(index), maxBubbleWidth);
     lv_obj_update_layout(container);
     if ((follow || scroll == INT32_MAX) && lv_obj_get_child_count(container))
         lv_obj_scroll_to_view(lv_obj_get_child(container, -1), LV_ANIM_OFF);
@@ -7262,16 +7277,53 @@ void TFTView_320x240::shiftChat(lv_obj_t *container, bool older)
         return;
     auto &history = found->second;
     const size_t previousFirst = history.first();
-    const size_t anchor = older ? previousFirst : history.last() - 1;
-    auto *panel = lv_obj_get_child(container, anchor - previousFirst);
-    const int32_t previousY = lv_obj_get_y(panel) - lv_obj_get_scroll_y(container);
+    const size_t previousLast = history.last();
+    auto *anchor = lv_obj_get_child(container, older ? 0 : -1);
+    const int32_t previousY = lv_obj_get_y(anchor) - lv_obj_get_scroll_y(container);
     if (!(older ? history.older() : history.newer()))
         return;
+
     updatingChat = true;
-    renderChat(container, false, previousFirst);
-    updatingChat = true;
-    auto *replacement = lv_obj_get_child(container, anchor - history.first());
-    lv_obj_scroll_to_y(container, lv_obj_get_y(replacement) - previousY, LV_ANIM_OFF);
+    auto *focused = lv_group_get_focused(defaultPanelGroup);
+    const bool panelGroupActive = isDefaultPanelGroupActive();
+    bool restoreFocus = false;
+    if (focused && isInside(focused, container)) {
+        const size_t index = previousFirst + lv_obj_get_index(lv_obj_get_parent(focused));
+        const bool retained = index >= history.first() && index < history.last();
+        restoreFocus = older && retained;
+        if (older || !retained)
+            evacuateChatFocus(container, !panelGroupActive || restoreFocus);
+    }
+
+    int32_t maxBubbleWidth = -1;
+    if (older) {
+        for (size_t index = previousLast; index > history.last(); --index)
+            lv_obj_delete(lv_obj_get_child(container, -1));
+        for (size_t index = history.first(); index < previousFirst; ++index) {
+            auto *bubble = createChatBubble(container, history.at(index), maxBubbleWidth);
+            lv_obj_move_to_index(bubble, index - history.first());
+        }
+        // LVGL adds focus targets at the end, independently of child order.
+        for (size_t index = previousFirst; index < history.last(); ++index) {
+            auto *bubble = lv_obj_get_child(container, index - history.first());
+            lv_group_add_obj(defaultPanelGroup, lv_obj_get_child(bubble, 0));
+        }
+    } else {
+        for (size_t index = previousFirst; index < history.first(); ++index)
+            lv_obj_delete(lv_obj_get_child(container, 0));
+        for (size_t index = previousLast; index < history.last(); ++index)
+            createChatBubble(container, history.at(index), maxBubbleWidth);
+    }
+    placeMessageInputAfterChat(container);
+    lv_obj_update_layout(container);
+    if (restoreFocus) {
+        lv_group_focus_obj(focused);
+        if (!panelGroupActive) {
+            lv_obj_remove_state(focused, static_cast<lv_state_t>(LV_STATE_FOCUSED | LV_STATE_FOCUS_KEY));
+            lv_obj_invalidate(focused);
+        }
+    }
+    lv_obj_scroll_to_y(container, lv_obj_get_y(anchor) - previousY, LV_ANIM_OFF);
     history.scrollY = lv_obj_get_scroll_y(container);
     updatingChat = false;
 }
@@ -7491,14 +7543,27 @@ void TFTView_320x240::updatePosition(uint32_t nodeNum, int32_t lat, int32_t lon,
 {
     const NodePosition position{true, lat, lon, alt, sats, precision};
     const NodeMutation mutation = nodeStore.updatePosition(nodeNum, position);
+#if !defined(MESHTASTIC_DEVICE_UI_HIDE_GPS_ALTITUDE)
+    int32_t shownAltitude = alt > -10000 && alt < 10000 ? alt : 0;
+    const bool metric = db.config.display.units == meshtastic_Config_DisplayConfig_DisplayUnits_METRIC;
+    const char *units = metric ? "m" : "ft";
+    if (!metric)
+        shownAltitude = int32_t(float(shownAltitude) * 3.28084);
+#endif
 
     if (nodeNum == ownNode) {
         char buf[64];
         const int latTotal = static_cast<int>(round(lat * 1e-7 * 3600));
         const int lonTotal = static_cast<int>(round(lon * 1e-7 * 3600));
+#if defined(MESHTASTIC_DEVICE_UI_HIDE_GPS_ALTITUDE)
         std::snprintf(buf, sizeof(buf), "%c%02i° %2i'%02i\" %c%02i° %2i'%02i\"", lat < 0 ? 'S' : 'N',
                       abs(latTotal / 3600), abs(latTotal % 3600) / 60, abs(latTotal % 60), lon < 0 ? 'W' : 'E',
                       abs(lonTotal / 3600), abs(lonTotal % 3600) / 60, abs(lonTotal % 60));
+#else
+        std::snprintf(buf, sizeof(buf), "%c%02i° %2i'%02i\" %c%02i° %2i'%02i\" %d%s", lat < 0 ? 'S' : 'N',
+                      abs(latTotal / 3600), abs(latTotal % 3600) / 60, abs(latTotal % 60), lon < 0 ? 'W' : 'E',
+                      abs(lonTotal / 3600), abs(lonTotal % 3600) / 60, abs(lonTotal % 60), shownAltitude, units);
+#endif
         lv_label_set_text(objects.home_location_label, buf);
         if (position.hasCoordinates()) {
             hasPosition = true;
@@ -8809,7 +8874,8 @@ lv_obj_t *TFTView_320x240::newMessageContainer(uint32_t from, uint32_t to, uint8
     lv_obj_set_align(container, LV_ALIGN_TOP_MID);
     lv_obj_set_flex_flow(container, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(container, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_add_flag(container, LV_OBJ_FLAG_EVENT_BUBBLE);
+    // Inactive chat containers overlap the visible chat and can intercept touch.
+    lv_obj_add_flag(container, lv_obj_flag_t(LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_HIDDEN));
     lv_obj_remove_flag(container,
                        lv_obj_flag_t(LV_OBJ_FLAG_PRESS_LOCK | LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_GESTURE_BUBBLE |
                                      LV_OBJ_FLAG_SNAPPABLE | LV_OBJ_FLAG_SCROLL_ELASTIC)); /// Flags
@@ -9868,7 +9934,9 @@ void TFTView_320x240::setNodeImage(uint32_t nodeNum, eRole role, bool unmessagab
 #if defined(HAS_QZSS_DCR)
     if (nodeNum > QzssDcr::MICHIBIKI_NODE_NUM_BASE &&
         nodeNum <= QzssDcr::MICHIBIKI_NODE_NUM_BASE + QzssDcr::MAX_QZSS_SATELLITES) {
-        NodeListRowPresentation::applyNodeImage(img, nodeNum, &img_top_lora_image, false, true);
+        NodeListRowPresentation::applyNodeImage(img, nodeNum, &img_home_location_button_image, false, true);
+        lv_obj_set_style_image_recolor(img, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_image_recolor_opa(img, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
         return;
     }
 #endif

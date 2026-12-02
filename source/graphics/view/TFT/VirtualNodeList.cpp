@@ -168,12 +168,14 @@ void setRoleImage(const NodeRecord &record, lv_obj_t *img)
 {
     const void *source = &img_node_client_image;
     bool visualUnmessagable = record.unmessagable;
+    bool qzssNode = false;
 #if defined(HAS_QZSS_DCR)
     const uint32_t nodeNum = static_cast<uint32_t>(record.id);
     if (nodeNum > QzssDcr::MICHIBIKI_NODE_NUM_BASE &&
         nodeNum <= QzssDcr::MICHIBIKI_NODE_NUM_BASE + QzssDcr::MAX_QZSS_SATELLITES) {
-        source = &img_top_lora_image;
+        source = &img_home_location_button_image;
         visualUnmessagable = false;
+        qzssNode = true;
     } else
 #endif
     if (record.unmessagable) {
@@ -206,6 +208,11 @@ void setRoleImage(const NodeRecord &record, lv_obj_t *img)
         }
     }
     NodeListRowPresentation::applyNodeImage(img, record.id, source, visualUnmessagable, true);
+    lv_image_set_scale(img, qzssNode ? (LV_SCALE_NONE * 2) / 3 : LV_SCALE_NONE);
+    if (qzssNode) {
+        lv_obj_set_style_image_recolor(img, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_image_recolor_opa(img, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
 }
 } // namespace
 
@@ -277,7 +284,6 @@ void VirtualNodeList::createRowPool()
         lv_obj_set_pos(row.img, -5, 3);
         lv_obj_set_size(row.img, 32, 32);
         lv_image_set_src(row.img, &img_node_client_image);
-        lv_image_set_pivot(row.img, 0, 0);
         lv_obj_clear_flag(row.img, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_align(row.img, LV_ALIGN_TOP_LEFT, LV_PART_MAIN);
         lv_obj_set_style_radius(row.img, 6, LV_PART_MAIN);
