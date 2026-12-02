@@ -1905,12 +1905,20 @@ void TFTView_320x240::updateTheme(void)
 
 void TFTView_320x240::ui_events_init(void)
 {
-    if (displaydriver->hasKeyboardBacklightControl()) {
-        DisplayDriver *driver = displaydriver;
-        TLoraPagerKeyboardInputDriver::setBacklightToggleCallback([driver]() {
-            driver->setKeyboardBacklightEnabled(!driver->isKeyboardBacklightEnabled());
-        });
-    }
+    DisplayDriver *driver = displaydriver;
+    TLoraPagerKeyboardInputDriver::setBacklightToggleCallback([driver]() {
+        if (!driver->hasKeyboardBacklightControl())
+            return;
+
+        const bool enabled = !driver->isKeyboardBacklightEnabled();
+        driver->setKeyboardBacklightEnabled(enabled);
+        if (keyboardBacklightSwitch) {
+            if (enabled)
+                lv_obj_add_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+            else
+                lv_obj_remove_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+        }
+    });
 
     // just a test to implement callback via non-static lambda function
     auto ui_event_HomeButton = [](lv_event_t *e) {
@@ -1940,6 +1948,22 @@ void TFTView_320x240::ui_events_init(void)
 
     lv_obj_add_event_cb(objects.button_panel, this->ui_event_ButtonPanel, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(objects.map_panel, this->ui_event_MapPanel, LV_EVENT_KEY, NULL);
+    auto forwardMapKeyboardInput = [](lv_event_t *event) {
+        const uint32_t key = lv_event_get_key(event);
+        const bool mapKey = key == 'w' || key == 'W' || key == 'a' || key == 'A' || key == 's' || key == 'S' ||
+                            key == 'd' || key == 'D' || key == 'e' || key == 'E' || key == 'q' || key == 'Q';
+        if (!mapKey || input_policy::InputContextState::instance().getSnapshot().focusSemantic !=
+                           input_policy::FocusSemantic::MapControls)
+            return;
+
+        lv_event_stop_processing(event);
+        lv_obj_send_event(objects.map_panel, LV_EVENT_KEY, lv_event_get_param(event));
+    };
+    for (lv_obj_t *button : {objects.gps_lock_button, objects.zoom_in_button, objects.zoom_out_button,
+                             objects.arrow_up_button, objects.arrow_left_button, objects.nav_button,
+                             objects.arrow_right_button, objects.arrow_down_button})
+        lv_obj_add_event_cb(button, forwardMapKeyboardInput,
+                            static_cast<lv_event_code_t>(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
 
     // Global screen key handler for ESC key navigation
     lv_obj_add_event_cb(objects.main_screen, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
@@ -2634,7 +2658,11 @@ void TFTView_320x240::setMapInputState(input_policy::FocusSemantic semantic)
         lv_group_add_obj(defaultPanelGroup, objects.map_panel);
     if (controls)
         showMapControls(true);
-    lv_group_focus_obj(controls || !keyboardFocus ? objects.nav_button : objects.map_panel);
+    lv_obj_t *focusTarget = controls || !keyboardFocus ? objects.nav_button : objects.map_panel;
+    if (keyboardFocus)
+        restoreGroupFocus(defaultPanelGroup, focusTarget);
+    else
+        lv_group_focus_obj(focusTarget);
     if (!controls) {
         if (semantic == input_policy::FocusSemantic::MapZoom) {
             lv_obj_set_flag(objects.navigation_panel, LV_OBJ_FLAG_HIDDEN, false);
@@ -2686,7 +2714,9 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
         uint32_t c = *(const uint32_t *)param;
 
         const auto context = input_policy::InputContextState::instance().getSnapshot();
-        if (context.focusSemantic == FocusSemantic::MapControls) {
+        const bool mapControlKey = c == 'w' || c == 'W' || c == 'a' || c == 'A' || c == 's' || c == 'S' ||
+                                   c == 'd' || c == 'D' || c == 'e' || c == 'E' || c == 'q' || c == 'Q';
+        if (context.focusSemantic == FocusSemantic::MapControls && !mapControlKey) {
             // the focused map button handles ENTER itself
             if (c == LV_KEY_ESC || c == LV_KEY_LEFT) {
                 THIS->setMapInputState(FocusSemantic::Map);
@@ -2696,7 +2726,8 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             }
             return;
         }
-        if (context.focusSemantic != FocusSemantic::Map && context.focusSemantic != FocusSemantic::MapZoom) {
+        if (context.focusSemantic != FocusSemantic::Map && context.focusSemantic != FocusSemantic::MapZoom &&
+            !(context.focusSemantic == FocusSemantic::MapControls && mapControlKey)) {
             lv_obj_t *focus = lv_group_get_focused(lv_group_get_default());
             if (c != LV_KEY_ENTER || focus != objects.map_button) {
                 ILOG_DEBUG("ui_event_MapPanel -> ignoring key '%c'(0x%02x), semantic=%d", (char)c, c, (int)context.focusSemantic);
