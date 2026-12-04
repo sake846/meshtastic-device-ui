@@ -307,6 +307,16 @@ bool pagerHandleBack(lv_indev_t *indev)
         }
     }
 
+    if (!lv_obj_has_flag(objects.map_panel, LV_OBJ_FLAG_HIDDEN)) {
+        for (lv_obj_t *parent = focused; parent && parent != screen; parent = lv_obj_get_parent(parent)) {
+            if (parent == objects.map_panel) {
+                uint32_t key = LV_KEY_ESC;
+                lv_obj_send_event(objects.main_screen, LV_EVENT_KEY, &key);
+                return true;
+            }
+        }
+    }
+
     // Let the screen handler restore the menu group and clear panel overlays.
     return false;
 }
