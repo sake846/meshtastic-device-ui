@@ -1899,6 +1899,9 @@ void TFTView_320x240::updateTheme(void)
     }
 }
 
+static bool pagerIsMapShortcutKey(uint32_t key);
+static void pagerForwardMapShortcut(lv_event_t *e);
+
 void TFTView_320x240::ui_events_init(void)
 {
     // just a test to implement callback via non-static lambda function
@@ -2172,6 +2175,12 @@ void TFTView_320x240::ui_events_init(void)
             }
         },
         (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), NULL);
+    lv_obj_t *mapShortcutTargets[] = {objects.gps_lock_button, objects.zoom_in_button, objects.zoom_out_button,
+                                      objects.arrow_up_button, objects.arrow_left_button, objects.nav_button,
+                                      objects.arrow_right_button, objects.arrow_down_button};
+    for (lv_obj_t *target : mapShortcutTargets)
+        lv_obj_add_event_cb(target, pagerForwardMapShortcut,
+                            (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
     lv_obj_add_event_cb(objects.map_brightness_slider, ui_event_mapBrightnessSlider, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(objects.map_contrast_slider, ui_event_mapContrastSlider, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(objects.map_style_dropdown, ui_event_map_style_dropdown, LV_EVENT_VALUE_CHANGED, NULL);
@@ -2611,6 +2620,27 @@ void TFTView_320x240::ui_event_scroll_panel(lv_event_t *e)
     }
 }
 
+static bool pagerIsMapShortcutKey(uint32_t key)
+{
+    switch (key) {
+    case 'w': case 'W': case 'a': case 'A': case 's': case 'S': case 'd': case 'D':
+    case 'h': case 'H': case 'j': case 'J': case 'k': case 'K': case 'l': case 'L':
+    case 'e': case 'E': case 'y': case 'Y': case 'r': case 'R': case 'u': case 'U':
+    case 'f': case 'F': case 'i': case 'I': case 'c': case 'C': case 'o': case 'O':
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void pagerForwardMapShortcut(lv_event_t *e)
+{
+    if (!pagerIsMapShortcutKey(lv_event_get_key(e)))
+        return;
+    lv_event_stop_processing(e);
+    lv_obj_send_event(objects.map_panel, LV_EVENT_KEY, lv_event_get_param(e));
+}
+
 /**
  * @brief switch the map key handling between panning, zooming and navigating the map buttons
  */
@@ -2677,10 +2707,13 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             if (c == LV_KEY_ESC || c == LV_KEY_LEFT) {
                 THIS->setMapInputState(FocusSemantic::Map);
                 lv_event_stop_processing(e);
+                return;
             } else if (c == LV_KEY_RIGHT) {
                 lv_event_stop_processing(e);
+                return;
+            } else if (!pagerIsMapShortcutKey(c)) {
+                return;
             }
-            return;
         }
         if (context.focusSemantic != FocusSemantic::Map && context.focusSemantic != FocusSemantic::MapZoom) {
             lv_obj_t *focus = lv_group_get_focused(lv_group_get_default());
@@ -2695,7 +2728,11 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
         ILOG_DEBUG("ui_event_MapPanel -> processing key '%c'(0x%02x)", (char)c, c);
         switch (c) {
         case LV_KEY_UP:
-            if (zoomMode) {
+        case 'w':
+        case 'W':
+        case 'k':
+        case 'K':
+            if (zoomMode && c == LV_KEY_UP) {
                 lv_obj_send_event(objects.zoom_in_button, LV_EVENT_CLICKED, (void *)param);
                 break;
             }
@@ -2703,7 +2740,11 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             lv_obj_send_event(objects.arrow_up_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_DOWN:
-            if (zoomMode) {
+        case 's':
+        case 'S':
+        case 'j':
+        case 'J':
+            if (zoomMode && c == LV_KEY_DOWN) {
                 lv_obj_send_event(objects.zoom_out_button, LV_EVENT_CLICKED, (void *)param);
                 break;
             }
@@ -2711,24 +2752,50 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             lv_obj_send_event(objects.arrow_down_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_LEFT:
+        case 'a':
+        case 'A':
+        case 'h':
+        case 'H':
             e->user_data = (void *)scrollLeft;
             lv_obj_send_event(objects.arrow_left_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_RIGHT:
+        case 'd':
+        case 'D':
+        case 'l':
+        case 'L':
             e->user_data = (void *)scrollRight;
             lv_obj_send_event(objects.arrow_right_button, LV_EVENT_CLICKED, (void *)param);
             break;
+        case 'e':
+        case 'E':
+        case 'y':
+        case 'Y':
+            lv_obj_send_event(objects.gps_lock_button, LV_EVENT_CLICKED, (void *)param);
+            break;
         case LV_KEY_NEXT:
+        case 'r':
+        case 'R':
+        case 'u':
+        case 'U':
         case 0x21: // KEY_PAGE_UP
         case '+':
             lv_obj_send_event(objects.zoom_in_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_PREV:
+        case 'f':
+        case 'F':
+        case 'i':
+        case 'I':
         case 0x22: // KEY_PAGE_DOWN
         case '-':
             lv_obj_send_event(objects.zoom_out_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_HOME:
+        case 'c':
+        case 'C':
+        case 'o':
+        case 'O':
             lv_obj_send_event(objects.nav_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_ENTER: {
