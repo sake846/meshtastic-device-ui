@@ -2724,6 +2724,13 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
 
         uint32_t c = *(const uint32_t *)param;
 
+        if (c == LV_KEY_BACKSPACE) {
+            uint32_t key = LV_KEY_ESC;
+            lv_obj_send_event(objects.main_screen, LV_EVENT_KEY, &key);
+            lv_event_stop_processing(e);
+            return;
+        }
+
         const auto context = input_policy::InputContextState::instance().getSnapshot();
         const bool mapControlKey = isMapKeyboardShortcut(c);
         if (context.focusSemantic == FocusSemantic::MapControls && !mapControlKey) {
@@ -2853,11 +2860,6 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             THIS->setInputGroup(groups.mainButtons);
             lv_group_focus_obj(objects.map_button);
             break;
-        case LV_KEY_BACKSPACE: {
-            uint32_t key = LV_KEY_ESC;
-            lv_obj_send_event(objects.main_screen, LV_EVENT_KEY, &key);
-            break;
-        }
         default:
             ILOG_DEBUG("ui_event_MapPanel -> unhandled key '%c'(0x%02x)", (char)c, c);
             break;
