@@ -29,6 +29,7 @@
 #include "graphics/view/TFT/Themes.h"
 #include "images.h"
 #include "input/DiacriticRotation.h"
+#include "input/I2CKeyboardInputDriver.h"
 #include "input/InputDriver.h"
 #include "input/KeypadReleaseGuard.h"
 #include "input/policy/InputContextState.h"
@@ -98,6 +99,9 @@ static void sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t
                            nodeId);
 }
 #endif
+static lv_obj_t *keyboardBacklightSwitch = nullptr;
+static bool originalKeyboardBacklight = false;
+static lv_obj_t *alertVibrationSwitch = nullptr;
 
 #if defined(HAS_QZSS_DCR)
 static lv_obj_t *muiM10QzssLabel = nullptr;
@@ -1899,11 +1903,35 @@ void TFTView_320x240::updateTheme(void)
     }
 }
 
-static bool pagerIsMapShortcutKey(uint32_t key);
-static void pagerForwardMapShortcut(lv_event_t *e);
-
+static bool isMapKeyboardShortcut(uint32_t key)
+{
+    switch (key) {
+    case 'w': case 'W': case 'a': case 'A': case 's': case 'S': case 'd': case 'D':
+    case 'h': case 'H': case 'j': case 'J': case 'k': case 'K': case 'l': case 'L':
+    case 'e': case 'E': case 'y': case 'Y': case 'r': case 'R': case 'u': case 'U':
+    case 'f': case 'F': case 'i': case 'I': case 'c': case 'C': case 'o': case 'O':
+        return true;
+    default:
+        return false;
+    }
+}
 void TFTView_320x240::ui_events_init(void)
 {
+    DisplayDriver *driver = displaydriver;
+    TLoraPagerKeyboardInputDriver::setBacklightToggleCallback([driver]() {
+        if (!driver->hasKeyboardBacklightControl())
+            return;
+
+        const bool enabled = !driver->isKeyboardBacklightEnabled();
+        driver->setKeyboardBacklightEnabled(enabled);
+        if (keyboardBacklightSwitch) {
+            if (enabled)
+                lv_obj_add_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+            else
+                lv_obj_remove_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+        }
+    });
+
     // just a test to implement callback via non-static lambda function
     auto ui_event_HomeButton = [](lv_event_t *e) {
         lv_event_code_t event_code = lv_event_get_code(e);
@@ -1932,6 +1960,21 @@ void TFTView_320x240::ui_events_init(void)
 
     lv_obj_add_event_cb(objects.button_panel, this->ui_event_ButtonPanel, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(objects.map_panel, this->ui_event_MapPanel, LV_EVENT_KEY, NULL);
+    auto forwardMapKeyboardInput = [](lv_event_t *event) {
+        const uint32_t key = lv_event_get_key(event);
+        const bool mapKey = isMapKeyboardShortcut(key);
+        if (!mapKey || input_policy::InputContextState::instance().getSnapshot().focusSemantic !=
+                           input_policy::FocusSemantic::MapControls)
+            return;
+
+        lv_event_stop_processing(event);
+        lv_obj_send_event(objects.map_panel, LV_EVENT_KEY, lv_event_get_param(event));
+    };
+    for (lv_obj_t *button : {objects.gps_lock_button, objects.zoom_in_button, objects.zoom_out_button,
+                             objects.arrow_up_button, objects.arrow_left_button, objects.nav_button,
+                             objects.arrow_right_button, objects.arrow_down_button})
+        lv_obj_add_event_cb(button, forwardMapKeyboardInput,
+                            static_cast<lv_event_code_t>(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
 
     // Global screen key handler for ESC key navigation
     lv_obj_add_event_cb(objects.main_screen, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
@@ -2175,12 +2218,6 @@ void TFTView_320x240::ui_events_init(void)
             }
         },
         (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), NULL);
-    lv_obj_t *mapShortcutTargets[] = {objects.gps_lock_button, objects.zoom_in_button, objects.zoom_out_button,
-                                      objects.arrow_up_button, objects.arrow_left_button, objects.nav_button,
-                                      objects.arrow_right_button, objects.arrow_down_button};
-    for (lv_obj_t *target : mapShortcutTargets)
-        lv_obj_add_event_cb(target, pagerForwardMapShortcut,
-                            (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
     lv_obj_add_event_cb(objects.map_brightness_slider, ui_event_mapBrightnessSlider, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(objects.map_contrast_slider, ui_event_mapContrastSlider, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(objects.map_style_dropdown, ui_event_map_style_dropdown, LV_EVENT_VALUE_CHANGED, NULL);
@@ -2620,27 +2657,6 @@ void TFTView_320x240::ui_event_scroll_panel(lv_event_t *e)
     }
 }
 
-static bool pagerIsMapShortcutKey(uint32_t key)
-{
-    switch (key) {
-    case 'w': case 'W': case 'a': case 'A': case 's': case 'S': case 'd': case 'D':
-    case 'h': case 'H': case 'j': case 'J': case 'k': case 'K': case 'l': case 'L':
-    case 'e': case 'E': case 'y': case 'Y': case 'r': case 'R': case 'u': case 'U':
-    case 'f': case 'F': case 'i': case 'I': case 'c': case 'C': case 'o': case 'O':
-        return true;
-    default:
-        return false;
-    }
-}
-
-static void pagerForwardMapShortcut(lv_event_t *e)
-{
-    if (!pagerIsMapShortcutKey(lv_event_get_key(e)))
-        return;
-    lv_event_stop_processing(e);
-    lv_obj_send_event(objects.map_panel, LV_EVENT_KEY, lv_event_get_param(e));
-}
-
 /**
  * @brief switch the map key handling between panning, zooming and navigating the map buttons
  */
@@ -2648,9 +2664,16 @@ void TFTView_320x240::setMapInputState(input_policy::FocusSemantic semantic)
 {
     const auto previous = input_policy::InputContextState::instance().getSnapshot().focusSemantic;
     const bool controls = semantic == input_policy::FocusSemantic::MapControls;
+    const bool keyboardFocus = inputdriver->hasKeyboardDevice() || inputdriver->hasEncoderDevice();
+    if (keyboardFocus && lv_obj_get_group(objects.map_panel) != defaultPanelGroup)
+        lv_group_add_obj(defaultPanelGroup, objects.map_panel);
     if (controls)
         showMapControls(true);
-    lv_group_focus_obj(objects.nav_button);
+    lv_obj_t *focusTarget = controls || !keyboardFocus ? objects.nav_button : objects.map_panel;
+    if (keyboardFocus)
+        restoreGroupFocus(defaultPanelGroup, focusTarget);
+    else
+        lv_group_focus_obj(focusTarget);
     if (!controls) {
         if (semantic == input_policy::FocusSemantic::MapZoom) {
             lv_obj_set_flag(objects.navigation_panel, LV_OBJ_FLAG_HIDDEN, false);
@@ -2702,20 +2725,19 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
         uint32_t c = *(const uint32_t *)param;
 
         const auto context = input_policy::InputContextState::instance().getSnapshot();
-        if (context.focusSemantic == FocusSemantic::MapControls) {
+        const bool mapControlKey = isMapKeyboardShortcut(c);
+        if (context.focusSemantic == FocusSemantic::MapControls && !mapControlKey) {
             // the focused map button handles ENTER itself
             if (c == LV_KEY_ESC || c == LV_KEY_LEFT) {
                 THIS->setMapInputState(FocusSemantic::Map);
                 lv_event_stop_processing(e);
-                return;
             } else if (c == LV_KEY_RIGHT) {
                 lv_event_stop_processing(e);
-                return;
-            } else if (!pagerIsMapShortcutKey(c)) {
-                return;
             }
+            return;
         }
-        if (context.focusSemantic != FocusSemantic::Map && context.focusSemantic != FocusSemantic::MapZoom) {
+        if (context.focusSemantic != FocusSemantic::Map && context.focusSemantic != FocusSemantic::MapZoom &&
+            !(context.focusSemantic == FocusSemantic::MapControls && mapControlKey)) {
             lv_obj_t *focus = lv_group_get_focused(lv_group_get_default());
             if (c != LV_KEY_ENTER || focus != objects.map_button) {
                 ILOG_DEBUG("ui_event_MapPanel -> ignoring key '%c'(0x%02x), semantic=%d", (char)c, c, (int)context.focusSemantic);
@@ -2728,11 +2750,7 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
         ILOG_DEBUG("ui_event_MapPanel -> processing key '%c'(0x%02x)", (char)c, c);
         switch (c) {
         case LV_KEY_UP:
-        case 'w':
-        case 'W':
-        case 'k':
-        case 'K':
-            if (zoomMode && c == LV_KEY_UP) {
+            if (zoomMode) {
                 lv_obj_send_event(objects.zoom_in_button, LV_EVENT_CLICKED, (void *)param);
                 break;
             }
@@ -2740,11 +2758,7 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             lv_obj_send_event(objects.arrow_up_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_DOWN:
-        case 's':
-        case 'S':
-        case 'j':
-        case 'J':
-            if (zoomMode && c == LV_KEY_DOWN) {
+            if (zoomMode) {
                 lv_obj_send_event(objects.zoom_out_button, LV_EVENT_CLICKED, (void *)param);
                 break;
             }
@@ -2752,19 +2766,35 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             lv_obj_send_event(objects.arrow_down_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_LEFT:
-        case 'a':
-        case 'A':
-        case 'h':
-        case 'H':
             e->user_data = (void *)scrollLeft;
             lv_obj_send_event(objects.arrow_left_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_RIGHT:
+            e->user_data = (void *)scrollRight;
+            lv_obj_send_event(objects.arrow_right_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'w':
+        case 'W':
+        case 'k':
+        case 'K':
+            lv_obj_send_event(objects.arrow_up_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 's':
+        case 'S':
+        case 'j':
+        case 'J':
+            lv_obj_send_event(objects.arrow_down_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'a':
+        case 'A':
+        case 'h':
+        case 'H':
+            lv_obj_send_event(objects.arrow_left_button, LV_EVENT_CLICKED, (void *)param);
+            break;
         case 'd':
         case 'D':
         case 'l':
         case 'L':
-            e->user_data = (void *)scrollRight;
             lv_obj_send_event(objects.arrow_right_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case 'e':
@@ -2773,20 +2803,24 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
         case 'Y':
             lv_obj_send_event(objects.gps_lock_button, LV_EVENT_CLICKED, (void *)param);
             break;
-        case LV_KEY_NEXT:
         case 'r':
         case 'R':
         case 'u':
         case 'U':
+            lv_obj_send_event(objects.zoom_in_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case 'f':
+        case 'F':
+        case 'i':
+        case 'I':
+            lv_obj_send_event(objects.zoom_out_button, LV_EVENT_CLICKED, (void *)param);
+            break;
+        case LV_KEY_NEXT:
         case 0x21: // KEY_PAGE_UP
         case '+':
             lv_obj_send_event(objects.zoom_in_button, LV_EVENT_CLICKED, (void *)param);
             break;
         case LV_KEY_PREV:
-        case 'f':
-        case 'F':
-        case 'i':
-        case 'I':
         case 0x22: // KEY_PAGE_DOWN
         case '-':
             lv_obj_send_event(objects.zoom_out_button, LV_EVENT_CLICKED, (void *)param);
@@ -3817,6 +3851,49 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
         lv_snprintf(buf, sizeof(buf), _("Brightness: %d%%"), brightness);
         lv_label_set_text(objects.settings_brightness_label, buf);
         lv_slider_set_value(objects.brightness_slider, brightness, LV_ANIM_OFF);
+        if (THIS->displaydriver->hasKeyboardBacklightControl()) {
+            if (!keyboardBacklightSwitch) {
+                lv_obj_t *label = lv_label_create(objects.settings_brightness_panel);
+                lv_obj_set_pos(label, 10, 54);
+                lv_obj_set_size(label, 140, LV_SIZE_CONTENT);
+                lv_label_set_text(label, _("Keyboard Backlight"));
+
+                keyboardBacklightSwitch = lv_switch_create(objects.settings_brightness_panel);
+                lv_obj_set_pos(keyboardBacklightSwitch, 155, 52);
+                lv_obj_set_size(keyboardBacklightSwitch, 50, 25);
+                lv_obj_add_flag(keyboardBacklightSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0xb4b4b4), LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_width(keyboardBacklightSwitch, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_color(keyboardBacklightSwitch, lv_color_hex(0x606060), LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0xffffff), LV_PART_KNOB | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_CHECKED);
+                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_PRESSED);
+                lv_obj_add_event_cb(
+                    keyboardBacklightSwitch,
+                    [](lv_event_t *event) {
+                        auto *toggle = static_cast<lv_obj_t *>(lv_event_get_target(event));
+                        THIS->displaydriver->setKeyboardBacklightEnabled(lv_obj_has_state(toggle, LV_STATE_CHECKED));
+                    },
+                    LV_EVENT_VALUE_CHANGED, nullptr);
+
+                if (lv_group_t *group = lv_obj_get_group(objects.brightness_slider)) {
+                    lv_group_remove_obj(objects.brightness_slider);
+                    lv_group_remove_obj(objects.obj10__ok_button_w);
+                    lv_group_remove_obj(objects.obj10__cancel_button_w);
+                    lv_group_add_obj(group, objects.brightness_slider);
+                    lv_group_add_obj(group, keyboardBacklightSwitch);
+                    lv_group_add_obj(group, objects.obj10__ok_button_w);
+                    lv_group_add_obj(group, objects.obj10__cancel_button_w);
+                }
+            }
+            originalKeyboardBacklight = THIS->displaydriver->isKeyboardBacklightEnabled();
+            if (originalKeyboardBacklight)
+                lv_obj_add_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+            else
+                lv_obj_remove_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+            lv_obj_set_y(objects.settings_brightness_panel, LV_PCT(15));
+            lv_obj_set_height(objects.settings_brightness_panel, 140);
+        }
         lv_obj_remove_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
         lv_group_focus_obj(objects.brightness_slider);
         THIS->disablePanel(objects.controller_panel);
@@ -3938,6 +4015,35 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
         } else {
             lv_obj_remove_state(objects.settings_alert_buzzer_switch, LV_STATE_CHECKED);
         }
+#ifdef HAS_DRV2605
+        if (!alertVibrationSwitch) {
+            lv_obj_t *label = lv_label_create(objects.settings_alert_buzzer_panel);
+            lv_obj_set_pos(label, 10, 65);
+            lv_obj_set_size(label, 140, LV_SIZE_CONTENT);
+            lv_label_set_text(label, _("Vibration"));
+
+            alertVibrationSwitch = lv_switch_create(objects.settings_alert_buzzer_panel);
+            lv_obj_set_pos(alertVibrationSwitch, 155, 60);
+            lv_obj_set_size(alertVibrationSwitch, 50, 25);
+            lv_obj_add_flag(alertVibrationSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0xb4b4b4), LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_border_width(alertVibrationSwitch, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_border_color(alertVibrationSwitch, lv_color_hex(0x606060), LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0xffffff), LV_PART_KNOB | LV_STATE_DEFAULT);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_CHECKED);
+            lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_PRESSED);
+        }
+        if (THIS->db.module_config.external_notification.alert_message_vibra)
+            lv_obj_add_state(alertVibrationSwitch, LV_STATE_CHECKED);
+        else
+            lv_obj_remove_state(alertVibrationSwitch, LV_STATE_CHECKED);
+#endif
+        lv_obj_set_y(objects.settings_alert_buzzer_panel, LV_PCT(4));
+#if defined(USE_I2S_BUZZER)
+        lv_obj_set_height(objects.settings_alert_buzzer_panel, 205);
+#else
+        lv_obj_set_height(objects.settings_alert_buzzer_panel, 160);
+#endif
         // populate dropdown
         if (lv_dropdown_get_option_count(objects.settings_ringtone_dropdown) <= 1) {
             for (int i = 2; i < numRingtones; i++) {
@@ -3947,12 +4053,18 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
 
         lv_dropdown_set_selected(objects.settings_ringtone_dropdown, THIS->db.uiConfig.ring_tone_id - 1);
 #if defined(USE_I2S_BUZZER)
+#if defined(HAS_DRV2605)
+        constexpr int alertVolumeLabelY = 94;
+        constexpr int alertVolumeSliderY = 122;
+#else
+        constexpr int alertVolumeLabelY = 64;
+        constexpr int alertVolumeSliderY = 92;
+#endif
         if (!alertVolumeSlider) {
-            lv_obj_set_height(objects.settings_alert_buzzer_panel, 180);
             alertVolumeLabel = lv_label_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeLabel, 10, 64);
+            lv_obj_set_pos(alertVolumeLabel, 10, alertVolumeLabelY);
             alertVolumeSlider = lv_slider_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), 92);
+            lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), alertVolumeSliderY);
             lv_obj_set_size(alertVolumeSlider, LV_PCT(80), 10);
             lv_slider_set_range(alertVolumeSlider, 0, 100);
             lv_obj_set_style_bg_image_src(alertVolumeSlider, &img_knob_logo_image, LV_PART_KNOB | LV_STATE_DEFAULT);
@@ -3986,6 +4098,9 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
             lv_obj_t *focusOrder[] = {
                 objects.settings_alert_buzzer_switch,
                 objects.settings_ringtone_dropdown,
+#ifdef HAS_DRV2605
+                alertVibrationSwitch,
+#endif
 #if defined(USE_I2S_BUZZER)
                 alertVolumeSlider,
 #endif
@@ -6512,6 +6627,9 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
                 THIS->db.uiConfig.screen_brightness = value;
                 THIS->controller->storeUIConfig(THIS->db.uiConfig);
             }
+            if (keyboardBacklightSwitch)
+                THIS->displaydriver->setKeyboardBacklightEnabled(
+                    lv_obj_has_state(keyboardBacklightSwitch, LV_STATE_CHECKED));
             lv_obj_add_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
             lv_group_focus_obj(objects.basic_settings_brightness_button);
             break;
@@ -6575,6 +6693,7 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
         case eAlertBuzzer: {
             meshtastic_ModuleConfig_ExternalNotificationConfig &config = THIS->db.module_config.external_notification;
             int tone = lv_dropdown_get_selected(objects.settings_ringtone_dropdown) + 1;
+            bool notificationConfigChanged = false;
 
             bool alert_message = lv_obj_has_state(objects.settings_alert_buzzer_switch, LV_STATE_CHECKED);
             if ((!config.enabled || !config.alert_message_buzzer) && alert_message) {
@@ -6589,11 +6708,22 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
 #endif
                 }
                 THIS->notifyReboot(true);
-                THIS->controller->sendConfig(meshtastic_ModuleConfig_ExternalNotificationConfig{config}, THIS->ownNode);
+                notificationConfigChanged = true;
             } else if (!alert_message && config.alert_message_buzzer) {
                 config.alert_message_buzzer = false;
-                THIS->controller->sendConfig(meshtastic_ModuleConfig_ExternalNotificationConfig{config}, THIS->ownNode);
+                notificationConfigChanged = true;
             }
+#ifdef HAS_DRV2605
+            bool alert_message_vibra = lv_obj_has_state(alertVibrationSwitch, LV_STATE_CHECKED);
+            if (config.alert_message_vibra != alert_message_vibra) {
+                config.alert_message_vibra = alert_message_vibra;
+                if (alert_message_vibra)
+                    config.enabled = true;
+                notificationConfigChanged = true;
+            }
+#endif
+            if (notificationConfigChanged)
+                THIS->controller->sendConfig(meshtastic_ModuleConfig_ExternalNotificationConfig{config}, THIS->ownNode);
 
             // the banner setting is not part of this dialog and stays untouched
             THIS->db.uiConfig.alert_enabled = alert_message;
@@ -6781,6 +6911,8 @@ void TFTView_320x240::ui_event_cancel(lv_event_t *e)
             // revert to old brightness value
             uint32_t old_brightness = THIS->db.uiConfig.screen_brightness;
             THIS->displaydriver->setBrightness((uint8_t)old_brightness);
+            if (keyboardBacklightSwitch)
+                THIS->displaydriver->setKeyboardBacklightEnabled(originalKeyboardBacklight);
             break;
         }
         case TFTView_320x240::eTheme: {
