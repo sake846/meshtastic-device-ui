@@ -276,6 +276,58 @@ static void pagerFocusMenuStep(lv_group_t *group, int direction)
     }
 }
 
+static lv_obj_t *pagerChatScrollTarget(lv_group_t *group)
+{
+    if (!objects.messages_panel || lv_obj_has_flag(objects.messages_panel, LV_OBJ_FLAG_HIDDEN) ||
+        (objects.quick_chat_tab_view && !lv_obj_has_flag(objects.quick_chat_tab_view, LV_OBJ_FLAG_HIDDEN)) ||
+        (objects.keyboard && !lv_obj_has_flag(objects.keyboard, LV_OBJ_FLAG_HIDDEN)))
+        return nullptr;
+
+    lv_obj_t *focused = lv_group_get_focused(group);
+    for (lv_obj_t *parent = focused; parent && parent != objects.messages_panel; parent = lv_obj_get_parent(parent)) {
+        if (lv_obj_get_parent(parent) == objects.messages_panel && !lv_obj_has_flag(parent, LV_OBJ_FLAG_HIDDEN) &&
+            lv_obj_has_flag(parent, LV_OBJ_FLAG_SCROLLABLE))
+            return parent;
+    }
+
+    if (focused == objects.message_input_area) {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(objects.messages_panel); ++i) {
+            lv_obj_t *child = lv_obj_get_child(objects.messages_panel, i);
+            if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(child, LV_OBJ_FLAG_SCROLLABLE))
+                return child;
+        }
+    }
+    return nullptr;
+}
+
+static bool pagerScrollChat(lv_group_t *group, int16_t diff)
+{
+    lv_obj_t *chat = pagerChatScrollTarget(group);
+    if (!chat || !diff)
+        return false;
+
+    lv_obj_update_layout(chat);
+    if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) <= 0)
+        return false;
+
+    lv_obj_t *label = lv_group_get_focused(group);
+    while (label && label != chat && !lv_obj_check_type(label, &lv_label_class))
+        label = lv_obj_get_parent(label);
+    if (!lv_obj_check_type(label, &lv_label_class) && lv_obj_get_child_count(chat)) {
+        lv_obj_t *bubble = lv_obj_get_child(chat, 0);
+        label = bubble && lv_obj_get_child_count(bubble) ? lv_obj_get_child(bubble, 0) : nullptr;
+    }
+
+    int32_t lineHeight = 16;
+    if (label) {
+        const lv_font_t *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+        if (font)
+            lineHeight = lv_font_get_line_height(font);
+    }
+    lv_obj_scroll_by_bounded(chat, 0, -static_cast<int32_t>(diff) * lineHeight, LV_ANIM_OFF);
+    return true;
+}
+
 bool pagerHandleBack(lv_indev_t *indev)
 {
     lv_group_t *group = indev ? lv_indev_get_group(indev) : nullptr;
@@ -331,6 +383,9 @@ static bool pagerMoveFocus(lv_group_t *group, int16_t diff)
         return false;
 
     if (lv_screen_active() == objects.blank_screen)
+        return true;
+
+    if (pagerScrollChat(group, diff))
         return true;
 
     lv_obj_t *scrollPanel = nullptr;
