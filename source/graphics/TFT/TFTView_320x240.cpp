@@ -2853,11 +2853,11 @@ void TFTView_320x240::ui_event_MapPanel(lv_event_t *e)
             THIS->setInputGroup(groups.mainButtons);
             lv_group_focus_obj(objects.map_button);
             break;
-        case LV_KEY_BACKSPACE:
-            input_policy::InputContextState::instance().setFocusSemantic(input_policy::FocusSemantic::Unknown);
-            THIS->setInputGroup(groups.mainButtons);
-            lv_group_focus_obj(objects.home_button); // TODO
+        case LV_KEY_BACKSPACE: {
+            uint32_t key = LV_KEY_ESC;
+            lv_obj_send_event(objects.main_screen, LV_EVENT_KEY, &key);
             break;
+        }
         default:
             ILOG_DEBUG("ui_event_MapPanel -> unhandled key '%c'(0x%02x)", (char)c, c);
             break;
