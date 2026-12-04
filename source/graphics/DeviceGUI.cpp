@@ -453,7 +453,16 @@ class PagerRotaryInputDriver final : public InputDriver
         const bool editingSlider = group && lv_group_get_editing(group) && focusTarget &&
                                    lv_obj_check_type(focusTarget, &lv_slider_class);
         const int16_t adjustedDiff = diff == INT16_MIN ? INT16_MAX : -diff;
-        data->enc_diff = pagerMoveFocus(group, diff) ? 0 : (editingSlider ? adjustedDiff : diff);
+        int32_t encDiff = pagerMoveFocus(group, diff) ? 0 : (editingSlider ? adjustedDiff : diff);
+        if (editingSlider && focusTarget == objects.screen_timeout_slider &&
+            lv_slider_get_value(focusTarget) + encDiff > 5) {
+            if (encDiff > INT16_MAX / 5)
+                encDiff = INT16_MAX / 5;
+            else if (encDiff < INT16_MIN / 5)
+                encDiff = INT16_MIN / 5;
+            encDiff *= 5;
+        }
+        data->enc_diff = static_cast<int16_t>(encDiff);
         data->state = buttonPressed && !suppressEncoderClick ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
         if (!buttonPressed)
             suppressEncoderClick = false;
