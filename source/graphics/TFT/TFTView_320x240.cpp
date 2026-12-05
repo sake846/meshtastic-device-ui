@@ -100,8 +100,20 @@ static void sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t
                            nodeId);
 }
 #endif
-static lv_obj_t *keyboardBacklightSwitch = nullptr;
-static bool originalKeyboardBacklight = false;
+static lv_obj_t *keyboardBacklightLabel = nullptr;
+static lv_obj_t *keyboardBacklightSlider = nullptr;
+static uint8_t originalKeyboardBacklightBrightness = 0;
+
+static void updateKeyboardBacklightControls(uint8_t brightness)
+{
+    if (keyboardBacklightLabel) {
+        char buf[48];
+        lv_snprintf(buf, sizeof(buf), _("Keyboard Backlight: %d%%"), brightness);
+        lv_label_set_text(keyboardBacklightLabel, buf);
+    }
+    if (keyboardBacklightSlider)
+        lv_slider_set_value(keyboardBacklightSlider, (brightness + 5) / 10, LV_ANIM_OFF);
+}
 static lv_obj_t *alertVibrationSwitch = nullptr;
 
 #if defined(HAS_QZSS_DCR)
@@ -1990,14 +2002,12 @@ void TFTView_320x240::ui_events_init(void)
         if (!driver->hasKeyboardBacklightControl())
             return;
 
-        const bool enabled = !driver->isKeyboardBacklightEnabled();
-        driver->setKeyboardBacklightEnabled(enabled);
-        if (keyboardBacklightSwitch) {
-            if (enabled)
-                lv_obj_add_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
-            else
-                lv_obj_remove_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
-        }
+        const uint8_t current = driver->getKeyboardBacklightBrightness();
+        const uint8_t next = current == 0 ? 50 : current == 50 ? 100 : 0;
+        driver->setKeyboardBacklightBrightness(next);
+        updateKeyboardBacklightControls(next);
+        if (THIS->activeSettings != eScreenBrightness)
+            driver->storeKeyboardBacklightBrightness();
     });
 
     // just a test to implement callback via non-static lambda function
@@ -3930,27 +3940,31 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
         lv_label_set_text(objects.settings_brightness_label, buf);
         lv_slider_set_value(objects.brightness_slider, brightness, LV_ANIM_OFF);
         if (THIS->displaydriver->hasKeyboardBacklightControl()) {
-            if (!keyboardBacklightSwitch) {
-                lv_obj_t *label = lv_label_create(objects.settings_brightness_panel);
-                lv_obj_set_pos(label, 10, 54);
-                lv_obj_set_size(label, 140, LV_SIZE_CONTENT);
-                lv_label_set_text(label, _("Keyboard Backlight"));
+            if (!keyboardBacklightSlider) {
+                keyboardBacklightLabel = lv_label_create(objects.settings_brightness_panel);
+                lv_obj_set_pos(keyboardBacklightLabel, 10, 54);
+                lv_obj_set_size(keyboardBacklightLabel, 200, LV_SIZE_CONTENT);
 
-                keyboardBacklightSwitch = lv_switch_create(objects.settings_brightness_panel);
-                lv_obj_set_pos(keyboardBacklightSwitch, 155, 52);
-                lv_obj_set_size(keyboardBacklightSwitch, 50, 25);
-                lv_obj_add_flag(keyboardBacklightSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
-                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0xb4b4b4), LV_PART_MAIN | LV_STATE_DEFAULT);
-                lv_obj_set_style_border_width(keyboardBacklightSwitch, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
-                lv_obj_set_style_border_color(keyboardBacklightSwitch, lv_color_hex(0x606060), LV_PART_MAIN | LV_STATE_DEFAULT);
-                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0xffffff), LV_PART_KNOB | LV_STATE_DEFAULT);
-                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_CHECKED);
-                lv_obj_set_style_bg_color(keyboardBacklightSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_PRESSED);
+                keyboardBacklightSlider = lv_slider_create(objects.settings_brightness_panel);
+                lv_obj_set_pos(keyboardBacklightSlider, LV_PCT(10), 80);
+                lv_obj_set_size(keyboardBacklightSlider, LV_PCT(80), 10);
+                lv_slider_set_range(keyboardBacklightSlider, 0, 10);
+                lv_obj_add_flag(keyboardBacklightSlider, LV_OBJ_FLAG_EVENT_BUBBLE);
+                lv_obj_set_style_bg_color(keyboardBacklightSlider, lv_color_hex(0x67ea94), LV_PART_KNOB | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_color(keyboardBacklightSlider, lv_color_hex(0x436c70), LV_PART_INDICATOR | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_grad_dir(keyboardBacklightSlider, LV_GRAD_DIR_HOR, LV_PART_INDICATOR | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_grad_color(keyboardBacklightSlider, lv_color_hex(0xa8cacd), LV_PART_INDICATOR | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_color(keyboardBacklightSlider, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_width(keyboardBacklightSlider, 1, LV_PART_INDICATOR | LV_STATE_DEFAULT);
+                lv_obj_set_style_bg_color(keyboardBacklightSlider, lv_color_hex(0x436c70), LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_color(keyboardBacklightSlider, lv_color_hex(0x67ea94), LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_border_width(keyboardBacklightSlider, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
                 lv_obj_add_event_cb(
-                    keyboardBacklightSwitch,
+                    keyboardBacklightSlider,
                     [](lv_event_t *event) {
-                        auto *toggle = static_cast<lv_obj_t *>(lv_event_get_target(event));
-                        THIS->displaydriver->setKeyboardBacklightEnabled(lv_obj_has_state(toggle, LV_STATE_CHECKED));
+                        const uint8_t value = lv_slider_get_value(static_cast<lv_obj_t *>(lv_event_get_target(event))) * 10;
+                        THIS->displaydriver->setKeyboardBacklightBrightness(value);
+                        updateKeyboardBacklightControls(value);
                     },
                     LV_EVENT_VALUE_CHANGED, nullptr);
 
@@ -3959,18 +3973,15 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
                     lv_group_remove_obj(objects.obj10__ok_button_w);
                     lv_group_remove_obj(objects.obj10__cancel_button_w);
                     lv_group_add_obj(group, objects.brightness_slider);
-                    lv_group_add_obj(group, keyboardBacklightSwitch);
+                    lv_group_add_obj(group, keyboardBacklightSlider);
                     lv_group_add_obj(group, objects.obj10__ok_button_w);
                     lv_group_add_obj(group, objects.obj10__cancel_button_w);
                 }
             }
-            originalKeyboardBacklight = THIS->displaydriver->isKeyboardBacklightEnabled();
-            if (originalKeyboardBacklight)
-                lv_obj_add_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
-            else
-                lv_obj_remove_state(keyboardBacklightSwitch, LV_STATE_CHECKED);
+            originalKeyboardBacklightBrightness = THIS->displaydriver->getKeyboardBacklightBrightness();
+            updateKeyboardBacklightControls(originalKeyboardBacklightBrightness);
             lv_obj_set_y(objects.settings_brightness_panel, LV_PCT(15));
-            lv_obj_set_height(objects.settings_brightness_panel, 140);
+            lv_obj_set_height(objects.settings_brightness_panel, 160);
         }
         lv_obj_remove_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
         lv_group_focus_obj(objects.brightness_slider);
@@ -6705,9 +6716,12 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
                 THIS->db.uiConfig.screen_brightness = value;
                 THIS->controller->storeUIConfig(THIS->db.uiConfig);
             }
-            if (keyboardBacklightSwitch)
-                THIS->displaydriver->setKeyboardBacklightEnabled(
-                    lv_obj_has_state(keyboardBacklightSwitch, LV_STATE_CHECKED));
+            if (keyboardBacklightSlider) {
+                const uint8_t value = lv_slider_get_value(keyboardBacklightSlider) * 10;
+                THIS->displaydriver->setKeyboardBacklightBrightness(value);
+                if (value != originalKeyboardBacklightBrightness)
+                    THIS->displaydriver->storeKeyboardBacklightBrightness();
+            }
             lv_obj_add_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
             lv_group_focus_obj(objects.basic_settings_brightness_button);
             break;
@@ -6989,8 +7003,8 @@ void TFTView_320x240::ui_event_cancel(lv_event_t *e)
             // revert to old brightness value
             uint32_t old_brightness = THIS->db.uiConfig.screen_brightness;
             THIS->displaydriver->setBrightness((uint8_t)old_brightness);
-            if (keyboardBacklightSwitch)
-                THIS->displaydriver->setKeyboardBacklightEnabled(originalKeyboardBacklight);
+            if (keyboardBacklightSlider)
+                THIS->displaydriver->setKeyboardBacklightBrightness(originalKeyboardBacklightBrightness);
             break;
         }
         case TFTView_320x240::eTheme: {
