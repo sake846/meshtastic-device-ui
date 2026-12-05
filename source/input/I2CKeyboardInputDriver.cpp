@@ -15,6 +15,10 @@
 #include <Wire.h>
 #include <utility>
 
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+extern bool pagerFocusChatInputFromKeyboard(lv_group_t *group);
+#endif
+
 // for use with input policy processing
 static std::shared_ptr<input_policy::InputPipeline> matrixPipeline;
 static std::shared_ptr<input_policy::IInputContextProvider> contextProvider;
@@ -314,6 +318,14 @@ void TLoraPagerKeyboardInputDriver::readKeyboard(uint8_t address, lv_indev_t *in
             pagerKeyboardModifiers = 0;
             pagerFunctionModifierActive = false;
         } else if (keyIndex == 19 || keyIndex == 29) {
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+            if (keyIndex == 19 && !(pagerKeyboardModifiers & 0x02) &&
+                pagerFocusChatInputFromKeyboard(group)) {
+                pagerKeyboardModifiers = 0;
+                pagerFunctionModifierActive = false;
+                continue;
+            }
+#endif
             const bool back = !textArea || (pagerKeyboardModifiers & 0x02);
             pagerKeyboardModifiers = 0;
             pagerFunctionModifierActive = false;
