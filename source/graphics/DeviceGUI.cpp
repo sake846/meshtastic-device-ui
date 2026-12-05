@@ -285,7 +285,9 @@ static lv_obj_t *pagerVisibleChatContainer()
 
     for (uint32_t i = 0; i < lv_obj_get_child_count(objects.messages_panel); ++i) {
         lv_obj_t *child = lv_obj_get_child(objects.messages_panel, i);
-        if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(child, LV_OBJ_FLAG_SCROLLABLE))
+        if (child != objects.message_input_area && !lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) &&
+            lv_obj_has_flag(child, LV_OBJ_FLAG_SCROLLABLE) &&
+            lv_obj_get_style_flex_flow(child, LV_PART_MAIN) == LV_FLEX_FLOW_COLUMN)
             return child;
     }
     return nullptr;
