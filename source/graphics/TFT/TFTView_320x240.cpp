@@ -272,6 +272,49 @@ constexpr lv_color_t colorMidGray = LV_COLOR_HEX(0x808080);
 constexpr lv_color_t colorDarkGray = LV_COLOR_HEX(0x303030);
 constexpr lv_color_t colorMesh = LV_COLOR_HEX(0x67ea94);
 
+#if defined(INPUTDRIVER_ROTARY_TYPE) || defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
+namespace
+{
+lv_obj_t *chatInputModeIndicator = nullptr;
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+bool messageUnitScrollActive = false;
+#endif
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
+bool japaneseInputIndicatorVisible = false;
+#endif
+
+void updateChatInputModeIndicator()
+{
+    const char *text = nullptr;
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
+    if (japaneseInputIndicatorVisible)
+        text = "日本語";
+#endif
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+    if (!text && messageUnitScrollActive)
+        text = "高速";
+#endif
+    if (!chatInputModeIndicator)
+        return;
+    if (text) {
+        lv_label_set_text(chatInputModeIndicator, text);
+        lv_obj_set_hidden(chatInputModeIndicator, false);
+        lv_obj_move_foreground(chatInputModeIndicator);
+    } else {
+        lv_obj_set_hidden(chatInputModeIndicator, true);
+    }
+}
+} // namespace
+#endif
+
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+void pagerSetMessageUnitScrollIndicator(bool active)
+{
+    messageUnitScrollActive = active;
+    updateChatInputModeIndicator();
+}
+#endif
+
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
 namespace
 {
@@ -281,7 +324,14 @@ lv_obj_t *japaneseInputStatus = nullptr;
 
 void showJapaneseInput(const char *error = nullptr)
 {
+    japaneseInputIndicatorVisible = japaneseInputEnabled;
+    updateChatInputModeIndicator();
+
     if (!japaneseInputEnabled && !error) {
+        lv_obj_set_hidden(japaneseInputStatus, true);
+        return;
+    }
+    if (!error && !japaneseIme.composing()) {
         lv_obj_set_hidden(japaneseInputStatus, true);
         return;
     }
@@ -290,9 +340,7 @@ void showJapaneseInput(const char *error = nullptr)
     if (error) {
         status = error;
     } else {
-        status = "日本語";
         if (japaneseIme.composing()) {
-            status += "  ";
             if (japaneseIme.candidateCount()) {
                 status += std::to_string(japaneseIme.candidateNumber()) + "/" + std::to_string(japaneseIme.candidateCount());
                 status += "  ";
@@ -1739,6 +1787,24 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_set_width(japaneseInputStatus, LV_PCT(85));
     lv_obj_align(japaneseInputStatus, LV_ALIGN_BOTTOM_LEFT, 6, -27);
     lv_obj_set_style_text_font(japaneseInputStatus, &device_ui_japanese_font, LV_PART_MAIN);
+#endif
+#if defined(INPUTDRIVER_ROTARY_TYPE) || defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
+    chatInputModeIndicator = lv_label_create(objects.messages_panel);
+    lv_obj_set_size(chatInputModeIndicator, LV_PCT(13), 28);
+    lv_obj_align_to(chatInputModeIndicator, objects.message_input_area, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+    lv_obj_set_style_text_align(chatInputModeIndicator, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
+    lv_obj_set_style_text_font(chatInputModeIndicator, &device_ui_japanese_font, LV_PART_MAIN);
+#endif
+    lv_obj_set_style_text_color(chatInputModeIndicator, lv_color_white(), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(chatInputModeIndicator, colorDarkGray, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(chatInputModeIndicator, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(chatInputModeIndicator, 0, LV_PART_MAIN);
+    lv_obj_set_floating(chatInputModeIndicator, true);
+    lv_obj_set_hidden(chatInputModeIndicator, true);
+    updateChatInputModeIndicator();
+#endif
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
     lv_obj_set_style_text_color(japaneseInputStatus, lv_color_white(), LV_PART_MAIN);
     lv_obj_set_style_bg_color(japaneseInputStatus, colorDarkGray, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(japaneseInputStatus, LV_OPA_COVER, LV_PART_MAIN);
@@ -3612,6 +3678,8 @@ void TFTView_320x240::ui_event_message_ready(lv_event_t *e)
     if (event_code == LV_EVENT_DEFOCUSED || event_code == LV_EVENT_LEAVE || event_code == LV_EVENT_CANCEL) {
         TextareaEditContext::release(lv_event_get_target_obj(e));
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
+        japaneseInputIndicatorVisible = false;
+        updateChatInputModeIndicator();
         lv_obj_set_hidden(japaneseInputStatus, true);
 #endif
         return;

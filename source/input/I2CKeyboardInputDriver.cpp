@@ -17,6 +17,8 @@
 
 #if defined(INPUTDRIVER_ROTARY_TYPE)
 extern bool pagerFocusChatInputFromKeyboard(lv_group_t *group);
+extern bool pagerChatMessageFocused(lv_group_t *group);
+extern void pagerSetMessageUnitScrollIndicator(bool active);
 #endif
 
 // for use with input policy processing
@@ -210,12 +212,23 @@ static void pagerKeyboardWriteRegister(uint8_t address, uint8_t reg, uint8_t val
 
 static uint8_t pagerKeyboardModifiers = 0;
 bool pagerFunctionModifierActive = false;
+static bool pagerFunctionModifierForChatScroll = false;
 static TLoraPagerKeyboardInputDriver::BacklightToggleCallback pagerBacklightToggleCallback;
+
+static void setPagerFunctionModifierActive(bool active)
+{
+    pagerFunctionModifierActive = active;
+    if (!active)
+        pagerFunctionModifierForChatScroll = false;
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+    pagerSetMessageUnitScrollIndicator(active);
+#endif
+}
 
 void pagerClearFunctionModifier()
 {
     pagerKeyboardModifiers &= ~0x02;
-    pagerFunctionModifierActive = false;
+    setPagerFunctionModifierActive(false);
 }
 
 static const char pagerKeyboardMap[31][3] = {
@@ -309,26 +322,36 @@ void TLoraPagerKeyboardInputDriver::readKeyboard(uint8_t address, lv_indev_t *in
         const bool textArea = focused && lv_obj_check_type(focused, &lv_textarea_class);
         if (keyIndex == 20) {
             pagerKeyboardModifiers ^= 0x02;
-            pagerFunctionModifierActive = (pagerKeyboardModifiers & 0x02) != 0;
+            const bool active = (pagerKeyboardModifiers & 0x02) != 0;
+            setPagerFunctionModifierActive(active);
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+            pagerFunctionModifierForChatScroll = active && pagerChatMessageFocused(group);
+#endif
         } else if (keyIndex == 28) {
             pagerKeyboardModifiers ^= 0x01;
-        } else if (keyIndex == 19 && (pagerKeyboardModifiers & 0x02)) {
+        } else if (keyIndex == 19 && (pagerKeyboardModifiers & 0x02) &&
+                   !(textArea && pagerFunctionModifierForChatScroll)) {
             if (pagerBacklightToggleCallback)
                 pagerBacklightToggleCallback();
             pagerKeyboardModifiers = 0;
-            pagerFunctionModifierActive = false;
+            setPagerFunctionModifierActive(false);
         } else if (keyIndex == 19 || keyIndex == 29) {
 #if defined(INPUTDRIVER_ROTARY_TYPE)
             if (keyIndex == 19 && !(pagerKeyboardModifiers & 0x02) &&
                 pagerFocusChatInputFromKeyboard(group)) {
                 pagerKeyboardModifiers = 0;
-                pagerFunctionModifierActive = false;
+                setPagerFunctionModifierActive(false);
                 continue;
             }
 #endif
-            const bool back = !textArea || (pagerKeyboardModifiers & 0x02);
-            pagerKeyboardModifiers = 0;
-            pagerFunctionModifierActive = false;
+            const bool keepChatScrollFn = textArea && pagerFunctionModifierForChatScroll;
+            const bool back = !textArea || ((pagerKeyboardModifiers & 0x02) && !keepChatScrollFn);
+            if (keepChatScrollFn)
+                pagerKeyboardModifiers &= 0x02;
+            else {
+                pagerKeyboardModifiers = 0;
+                setPagerFunctionModifierActive(false);
+            }
             if (back) {
 #if defined(INPUTDRIVER_ROTARY_TYPE)
                 extern bool pagerHandleBack(lv_indev_t *indev);
@@ -340,15 +363,22 @@ void TLoraPagerKeyboardInputDriver::readKeyboard(uint8_t address, lv_indev_t *in
                 keyValue = keyIndex == 19 ? LV_KEY_ENTER : LV_KEY_BACKSPACE;
             }
         } else if (keyIndex < 31) {
-            const uint8_t mapIndex = (pagerKeyboardModifiers & 0x02) ? 2 : ((pagerKeyboardModifiers & 0x01) ? 1 : 0);
+            const bool chatScrollFnInTextArea = textArea && pagerFunctionModifierForChatScroll;
+            const uint8_t mapIndex = (pagerKeyboardModifiers & 0x02) && !chatScrollFnInTextArea
+                                         ? 2
+                                         : ((pagerKeyboardModifiers & 0x01) ? 1 : 0);
             keyValue = static_cast<uint8_t>(pagerKeyboardMap[keyIndex][mapIndex]);
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
             if (keyIndex == 30 && mapIndex == 2 && focused && focused == pagerJapaneseImeTarget)
                 keyValue = JapaneseIme::toggleKey;
 #endif
             if (keyValue != 0) {
-                pagerKeyboardModifiers = 0;
-                pagerFunctionModifierActive = false;
+                if (textArea && pagerFunctionModifierForChatScroll)
+                    pagerKeyboardModifiers &= 0x02;
+                else {
+                    pagerKeyboardModifiers = 0;
+                    setPagerFunctionModifierActive(false);
+                }
             }
         }
 

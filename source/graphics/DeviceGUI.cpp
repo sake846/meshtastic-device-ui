@@ -435,6 +435,7 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
             return true;
         if (!pagerFocusLatestChatMessage(group))
             return false;
+        return true;
     }
 
     lv_obj_t *chat = pagerChatScrollTarget(group);
