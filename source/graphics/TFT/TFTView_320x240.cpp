@@ -1425,9 +1425,13 @@ static void pagerApplyInsetFocus(lv_obj_t *obj)
     if (!obj)
         return;
     if (obj == objects.boot_logo_button) {
-        const lv_style_selector_t focus = (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
-        lv_obj_set_style_outline_width(obj, 0, focus);
-        lv_obj_set_style_border_width(obj, 0, focus);
+        const lv_style_selector_t focusSelectors[] = {
+            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
+            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY};
+        for (lv_style_selector_t selector : focusSelectors) {
+            lv_obj_set_style_outline_width(obj, 0, selector);
+            lv_obj_set_style_border_width(obj, 0, selector);
+        }
     } else if (obj == objects.bluetooth_button) {
         const lv_style_selector_t markSelectors[] = {
             (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_DEFAULT,
