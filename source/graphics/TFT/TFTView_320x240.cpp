@@ -49,6 +49,7 @@
 #endif
 #if defined(INPUTDRIVER_ROTARY_TYPE)
 extern void pagerSetActiveMenuButton(lv_obj_t *button);
+static void pagerApplyInsetFocus(lv_obj_t *obj);
 #endif
 #include "util/About.h"
 #include "util/FileLoader.h"
@@ -111,52 +112,44 @@ static void muiRefreshQzssStatus()
     if (!muiM10QzssLabel)
         return;
 
-#if defined(MESHTASTIC_DEVICE_UI_HIDE_QZSS_DCR_LABEL)
-    constexpr char dcrLabel[] = "";
-#else
-    constexpr char dcrLabel[] = "DCR:";
-#endif
+    constexpr char statusGray[] = "808080";
+    constexpr char statusBlue[] = "AAFBFF";
     char status[96];
-    std::snprintf(status, sizeof(status), "#808080 M10:NONE QZSS:-- %s--#", dcrLabel);
-    if (QzssDcr::isUbloxM10Detected()) {
+    if (!QzssDcr::isUbloxM10Detected()) {
+        std::snprintf(status, sizeof(status), "#%s M10:NONE# #%s QZSS:--# #%s RX:WAIT#", statusGray, statusGray,
+                      statusGray);
+    } else {
         const bool enabled = QzssDcr::isEnabled();
         QzssDcr::SatelliteStatus satellites[QzssDcr::MAX_QZSS_SATELLITES] = {};
         uint8_t satelliteCount = 0;
         const bool hasReport = enabled && QzssDcr::getSatelliteStatus(satellites, satelliteCount);
 
-        const char *qzssColor = "808080";
-        const char *dcrColor = "808080";
+        const char *qzssColor = statusGray;
+        const char *rxColor = statusGray;
         char qzssStatus[16] = "QZSS:--";
-        char dcrStatus[32];
-        std::snprintf(dcrStatus, sizeof(dcrStatus), "%s--", dcrLabel);
+        char rxStatus[24] = "RX:OFF";
         if (enabled) {
-            if (!hasReport) {
-                qzssColor = "FFAB00";
-                std::snprintf(qzssStatus, sizeof(qzssStatus), "QZSS:WAIT");
-            } else if (satelliteCount == 0) {
-                qzssColor = "FFAB00";
-                std::snprintf(qzssStatus, sizeof(qzssStatus), "QZSS:0");
-            } else {
-                qzssColor = "00C853";
+            if (hasReport) {
+                qzssColor = statusBlue;
                 std::snprintf(qzssStatus, sizeof(qzssStatus), "QZSS:%u", static_cast<unsigned>(satelliteCount));
+            } else {
+                std::snprintf(qzssStatus, sizeof(qzssStatus), "QZSS:WAIT");
             }
 
             uint8_t capturedSvId = 0;
             uint8_t ageSeconds = 0;
             if (QzssDcr::getCapturedSatellite(capturedSvId, &ageSeconds)) {
-                dcrColor = "00C853";
-                std::snprintf(dcrStatus, sizeof(dcrStatus), "%sRX Q%u %us", dcrLabel, static_cast<unsigned>(capturedSvId),
-                              static_cast<unsigned>(ageSeconds));
+                rxColor = statusBlue;
+                std::snprintf(rxStatus, sizeof(rxStatus), "RX:%usec", static_cast<unsigned>(ageSeconds));
             } else {
-                dcrColor = "FFAB00";
-                std::snprintf(dcrStatus, sizeof(dcrStatus), "%sWAIT", dcrLabel);
+                std::snprintf(rxStatus, sizeof(rxStatus), "RX:WAIT");
             }
-        } else {
-            std::snprintf(dcrStatus, sizeof(dcrStatus), "%sOFF", dcrLabel);
         }
 
-        std::snprintf(status, sizeof(status), "#00C853 M10:OK# #%s %s# #%s %s#", qzssColor, qzssStatus, dcrColor, dcrStatus);
+        std::snprintf(status, sizeof(status), "#%s M10:OK# #%s %s# #%s %s#", statusBlue, qzssColor, qzssStatus,
+                      rxColor, rxStatus);
     }
+
     if (std::strcmp(lv_label_get_text(muiM10QzssLabel), status) != 0)
         lv_label_set_text(muiM10QzssLabel, status);
 
@@ -296,6 +289,8 @@ void updateChatInputModeIndicator()
 #endif
     if (!chatInputModeIndicator)
         return;
+    lv_obj_set_height(chatInputModeIndicator, lv_obj_get_height(objects.message_input_area));
+    lv_obj_align_to(chatInputModeIndicator, objects.message_input_area, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
     if (text) {
         lv_label_set_text(chatInputModeIndicator, text);
         lv_obj_set_hidden(chatInputModeIndicator, false);
@@ -643,6 +638,9 @@ void TFTView_320x240::init(IClientBase *client)
     MeshtasticView::init(client);
 
     ui_init_boot();
+#if defined(INPUTDRIVER_ROTARY_TYPE)
+    pagerApplyInsetFocus(objects.boot_logo_button);
+#endif
     const uint32_t screenWidth = lv_display_get_horizontal_resolution(displaydriver->getDisplay());
     const uint32_t screenHeight = lv_display_get_vertical_resolution(displaydriver->getDisplay());
     lv_obj_set_size(objects.boot_screen, screenWidth, screenHeight);
@@ -1475,7 +1473,8 @@ static void pagerApplyInsetFocus(lv_obj_t *obj)
     if (obj == objects.boot_logo_button) {
         const lv_style_selector_t focusSelectors[] = {
             (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY};
+            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
+            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED | (lv_style_selector_t)LV_STATE_FOCUS_KEY};
         for (lv_style_selector_t selector : focusSelectors) {
             lv_obj_set_style_outline_width(obj, 0, selector);
             lv_obj_set_style_border_width(obj, 0, selector);
@@ -1791,7 +1790,7 @@ void TFTView_320x240::apply_hotfix(void)
 #if defined(INPUTDRIVER_ROTARY_TYPE) || defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
     chatInputModeIndicator = lv_label_create(objects.messages_panel);
     lv_obj_set_size(chatInputModeIndicator, LV_PCT(13), 28);
-    lv_obj_align_to(chatInputModeIndicator, objects.message_input_area, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+    lv_obj_set_floating(chatInputModeIndicator, true);
     lv_obj_set_style_text_align(chatInputModeIndicator, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
     lv_obj_set_style_text_font(chatInputModeIndicator, &device_ui_japanese_font, LV_PART_MAIN);
@@ -1800,7 +1799,6 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_set_style_bg_color(chatInputModeIndicator, colorDarkGray, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(chatInputModeIndicator, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(chatInputModeIndicator, 0, LV_PART_MAIN);
-    lv_obj_set_floating(chatInputModeIndicator, true);
     lv_obj_set_hidden(chatInputModeIndicator, true);
     updateChatInputModeIndicator();
 #endif
@@ -2062,7 +2060,9 @@ void TFTView_320x240::ui_events_init(void)
     muiM10QzssLabel = lv_label_create(lv_obj_get_parent(objects.home_location_label));
     lv_obj_add_flag(muiM10QzssLabel, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_size(muiM10QzssLabel, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_text_font(muiM10QzssLabel, &ui_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(muiM10QzssLabel,
+                               lv_obj_get_style_text_font(objects.home_location_label, LV_PART_MAIN),
+                               LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_color(muiM10QzssLabel,
                               lv_obj_get_style_bg_color(objects.home_location_label, LV_PART_MAIN),
                               LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -2587,9 +2587,13 @@ void TFTView_320x240::ui_event_ScreenKey(lv_event_t *e)
         if (c == LV_KEY_ESC || c == LV_KEY_LEFT || c == LV_KEY_BACKSPACE) {
             // Clean up any overlays (keyboard, QR code, popups, settings dialogs) before returning to menu
             THIS->cleanupAllOverlays();
-            THIS->setInputGroup(groups.mainButtons);
             lv_obj_t *target = THIS->lastMainButton ? THIS->lastMainButton : objects.home_button;
-            lv_group_focus_obj(target);
+            if (target == objects.settings_button && THIS->activePanel != objects.controller_panel) {
+                THIS->ui_set_active(target, objects.controller_panel, objects.top_settings_panel);
+            } else {
+                THIS->setInputGroup(groups.mainButtons);
+                lv_group_focus_obj(target);
+            }
             lv_event_stop_processing(e); // Stop propagation so panel buttons don't see it
             return;
         }
