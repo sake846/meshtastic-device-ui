@@ -323,6 +323,40 @@ static bool pagerFocusLatestChatMessage(lv_group_t *group)
     return false;
 }
 
+static void pagerScrollChatByMessage(lv_obj_t *chat, int16_t diff)
+{
+    const uint32_t count = lv_obj_get_child_count(chat);
+    const int32_t direction = diff > 0 ? -1 : 1;
+    int32_t steps = diff > 0 ? diff : -static_cast<int32_t>(diff);
+
+    while (steps-- > 0) {
+        const int32_t scrollY = lv_obj_get_scroll_y(chat);
+        uint32_t firstVisible = 0;
+        while (firstVisible < count) {
+            lv_obj_t *bubble = lv_obj_get_child(chat, firstVisible);
+            if (lv_obj_get_y(bubble) + lv_obj_get_height(bubble) > scrollY)
+                break;
+            ++firstVisible;
+        }
+        if (firstVisible >= count)
+            break;
+
+        if (direction < 0 && firstVisible == 0) {
+            if (scrollY > 0)
+                lv_obj_scroll_to_y(chat, 0, LV_ANIM_OFF);
+            break;
+        }
+        if (direction > 0 && firstVisible == count - 1) {
+            if (lv_obj_get_scroll_bottom(chat) > 0)
+                lv_obj_scroll_to_view(lv_obj_get_child(chat, firstVisible), LV_ANIM_OFF);
+            break;
+        }
+
+        const uint32_t target = static_cast<uint32_t>(static_cast<int32_t>(firstVisible) + direction);
+        lv_obj_scroll_to_y(chat, lv_obj_get_y(lv_obj_get_child(chat, target)), LV_ANIM_OFF);
+    }
+}
+
 static bool pagerScrollChat(lv_group_t *group, int16_t diff)
 {
     const bool movedFocus = pagerFocusLatestChatMessage(group);
@@ -333,6 +367,11 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
     lv_obj_update_layout(chat);
     if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) <= 0)
         return movedFocus;
+
+    if (pagerFunctionModifierActive) {
+        pagerScrollChatByMessage(chat, diff);
+        return true;
+    }
 
     lv_obj_t *label = lv_group_get_focused(group);
     while (label && label != chat && !lv_obj_check_type(label, &lv_label_class))
