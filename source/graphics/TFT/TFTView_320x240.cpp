@@ -300,8 +300,14 @@ static void pagerCreateTiltReturnSwitch()
     lv_obj_add_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_remove_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(pagerTiltReturnSwitch, pagerTiltReturnValueChanged, LV_EVENT_VALUE_CHANGED, nullptr);
-    if (auto *group = lv_obj_get_group(objects.screen_timeout_slider))
-        lv_group_add_obj(group, pagerTiltReturnSwitch);
+    if (auto *group = lv_obj_get_group(objects.screen_timeout_slider)) {
+        lv_obj_t *focusOrder[] = {objects.screen_timeout_slider, pagerTiltReturnSwitch, objects.obj12__ok_button_w,
+                                  objects.obj12__cancel_button_w};
+        for (lv_obj_t *obj : focusOrder)
+            lv_group_remove_obj(obj);
+        for (lv_obj_t *obj : focusOrder)
+            lv_group_add_obj(group, obj);
+    }
 }
 
 static bool pagerHasScrollableChatAncestor(lv_obj_t *obj)
@@ -1884,6 +1890,25 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_set_width(objects.settings_modify_channel_psk_textarea, LV_PCT(82));
     lv_obj_set_width(objects.setup_user_long_textarea, LV_PCT(80));
 #endif
+    for (lv_obj_t *textarea : {objects.settings_user_short_textarea, objects.settings_user_long_textarea,
+                                 objects.settings_wifi_ssid_textarea, objects.settings_wifi_password_textarea,
+                                 objects.settings_screen_lock_password_textarea,
+                                 objects.settings_modify_channel_name_textarea,
+                                 objects.settings_modify_channel_psk_textarea}) {
+        lv_obj_set_height(textarea, 22);
+        lv_obj_set_style_pad_top(textarea, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_bottom(textarea, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
+    for (lv_obj_t *dropdown : {objects.settings_region_dropdown, objects.settings_modem_preset_dropdown,
+                                  objects.settings_device_role_dropdown, objects.settings_theme_dropdown,
+                                  objects.settings_mouse_input_dropdown, objects.settings_keyboard_input_dropdown,
+                                  objects.settings_ringtone_dropdown, objects.settings_language_dropdown,
+                                  objects.settings_tzzone, objects.settings_tzcity,
+                                  objects.settings_backup_restore_dropdown, objects.settings_reset_dropdown}) {
+        lv_obj_set_height(dropdown, 25);
+        lv_obj_set_style_pad_top(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_bottom(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
     // lv_imagebutton widgets are not group-default in LVGL, so add map controls explicitly.
     if (lv_group_t *group = lv_group_get_default()) {
         lv_group_add_obj(group, objects.nav_button);
