@@ -202,6 +202,9 @@ static lv_obj_tree_walk_res_t pagerCompactSettingsControls(lv_obj_t *obj, void *
     else if (lv_obj_check_type(obj, &lv_dropdown_class))
         lv_obj_set_height(obj, 24);
     else {
+        lv_obj_t *parent = lv_obj_get_parent(obj);
+        if (lv_obj_check_type(obj, &lv_label_class) && parent && lv_obj_check_type(parent, &lv_button_class))
+            lv_obj_align(obj, LV_ALIGN_CENTER, 0, 0);
         if (lv_obj_check_type(obj, &lv_slider_class)) {
             const lv_style_selector_t focusSelectors[] = {
                 (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
@@ -277,7 +280,7 @@ static void pagerCreateTiltReturnSwitch()
         return;
 
     auto *label = lv_label_create(panel);
-    lv_label_set_text(label, _("Tilt return wake"));
+    lv_label_set_text(label, _("Tilt to wake"));
     lv_obj_set_width(label, 150);
     lv_obj_align(label, LV_ALIGN_TOP_LEFT, 8, 46);
 
