@@ -2307,6 +2307,14 @@ void TFTView_320x240::ui_events_init(void)
     // Global screen key handler for ESC key navigation
     lv_obj_add_event_cb(objects.main_screen, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(objects.boot_screen, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
+    for (lv_obj_t *button : {objects.detector_start_button, objects.detector_contact_button, objects.detected_node_button})
+        lv_obj_add_event_cb(button, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
+    if (displaydriver->hasTouch()) {
+        for (lv_obj_t *button : {objects.tools_mesh_detector_button, objects.tools_signal_scanner_button,
+                                 objects.tools_trace_route_button, objects.tools_neighbors_button,
+                                 objects.tools_statistics_button, objects.tools_packet_log_button})
+            lv_obj_add_event_cb(button, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
+    }
 
     // home buttons
     lv_obj_add_event_cb(objects.home_mail_button, this->ui_event_EnvelopeButton, LV_EVENT_CLICKED, NULL);
@@ -9969,6 +9977,8 @@ void TFTView_320x240::setGroupFocus(lv_obj_t *panel)
         }
     } else if (panel == objects.map_panel) {
         setMapInputState(input_policy::FocusSemantic::Map);
+    } else if (panel == objects.mesh_detector_panel) {
+        lv_group_focus_obj(objects.detector_start_button);
     } else if (panel == objects.settings_about_panel) {
         lv_group_focus_obj(objects.settings_about_panel);
         input_policy::InputContextState::instance().setFocusSemantic(input_policy::FocusSemantic::Scrollable);
