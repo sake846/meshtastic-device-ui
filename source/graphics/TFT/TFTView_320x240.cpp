@@ -166,6 +166,11 @@ static void muiRefreshQzssStatus()
 
     const lv_font_t *gpsFont = lv_obj_get_style_text_font(gpsLabel, LV_PART_MAIN);
     const lv_coord_t gpsLineSpacing = lv_font_get_line_height(gpsFont) + lv_obj_get_style_text_line_space(gpsLabel, LV_PART_MAIN);
+#if defined(T_LORA_PAGER)
+    const lv_coord_t statusBlockOffset = -(gpsLineSpacing / 2);
+    if (lv_obj_get_style_translate_y(gpsLabel, LV_PART_MAIN) != statusBlockOffset)
+        lv_obj_set_style_translate_y(gpsLabel, statusBlockOffset, LV_PART_MAIN | LV_STATE_DEFAULT);
+#endif
     lv_area_t gpsTextArea;
     lv_area_t statusArea;
     lv_obj_get_content_coords(gpsLabel, &gpsTextArea);
@@ -2310,6 +2315,10 @@ void TFTView_320x240::ui_events_init(void)
     lv_obj_add_event_cb(objects.home_lora_button, this->ui_event_LoRaButton, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_add_event_cb(objects.home_bell_button, this->ui_event_BellButton, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(objects.home_location_button, this->ui_event_LocationButton, LV_EVENT_LONG_PRESSED, NULL);
+#if defined(T_DECK)
+    lv_label_set_text_static(objects.home_location_label, "N??°??.??' W???°??.??'");
+    lv_label_set_long_mode(objects.home_location_label, LV_LABEL_LONG_CLIP);
+#endif
 #if defined(HAS_QZSS_DCR)
     lv_obj_add_event_cb(objects.home_location_button, this->ui_event_LocationButton, LV_EVENT_SHORT_CLICKED, NULL);
     muiM10QzssLabel = lv_label_create(lv_obj_get_parent(objects.home_location_label));
@@ -7990,7 +7999,15 @@ void TFTView_320x240::updatePosition(uint32_t nodeNum, int32_t lat, int32_t lon,
         char buf[64];
         const int latTotal = static_cast<int>(round(lat * 1e-7 * 3600));
         const int lonTotal = static_cast<int>(round(lon * 1e-7 * 3600));
-#if defined(MESHTASTIC_DEVICE_UI_HIDE_GPS_ALTITUDE)
+#if defined(T_DECK)
+        const int absLatTotal = abs(latTotal);
+        const int absLonTotal = abs(lonTotal);
+        const int latMinutes100 = ((absLatTotal % 3600) * 100 + 30) / 60;
+        const int lonMinutes100 = ((absLonTotal % 3600) * 100 + 30) / 60;
+        std::snprintf(buf, sizeof(buf), "%c%02i°%02i.%02i' %c%03i°%02i.%02i'", lat < 0 ? 'S' : 'N', absLatTotal / 3600,
+                      latMinutes100 / 100, latMinutes100 % 100, lon < 0 ? 'W' : 'E', absLonTotal / 3600,
+                      lonMinutes100 / 100, lonMinutes100 % 100);
+#elif defined(MESHTASTIC_DEVICE_UI_HIDE_GPS_ALTITUDE)
         std::snprintf(buf, sizeof(buf), "%c%02i° %2i'%02i\" %c%02i° %2i'%02i\"", lat < 0 ? 'S' : 'N',
                       abs(latTotal / 3600), abs(latTotal % 3600) / 60, abs(latTotal % 60), lon < 0 ? 'W' : 'E',
                       abs(lonTotal / 3600), abs(lonTotal % 3600) / 60, abs(lonTotal % 60));
