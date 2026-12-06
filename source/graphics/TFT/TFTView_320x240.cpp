@@ -295,6 +295,126 @@ static void pagerCreateTiltReturnSwitch()
     if (auto *group = lv_obj_get_group(objects.screen_timeout_slider))
         lv_group_add_obj(group, pagerTiltReturnSwitch);
 }
+
+static bool pagerHasScrollableChatAncestor(lv_obj_t *obj)
+{
+    for (lv_obj_t *parent = lv_obj_get_parent(obj); parent && parent != objects.messages_panel;
+         parent = lv_obj_get_parent(parent)) {
+        if (lv_obj_has_flag(parent, LV_OBJ_FLAG_SCROLLABLE))
+            return true;
+    }
+    return false;
+}
+
+static lv_obj_t *pagerActiveChat()
+{
+    if (!objects.messages_panel || lv_obj_has_flag(objects.messages_panel, LV_OBJ_FLAG_HIDDEN) ||
+        (objects.quick_chat_tab_view && !lv_obj_has_flag(objects.quick_chat_tab_view, LV_OBJ_FLAG_HIDDEN)) ||
+        (objects.keyboard && !lv_obj_has_flag(objects.keyboard, LV_OBJ_FLAG_HIDDEN)))
+        return nullptr;
+
+    for (uint32_t i = 0; i < lv_obj_get_child_count(objects.messages_panel); ++i) {
+        lv_obj_t *child = lv_obj_get_child(objects.messages_panel, i);
+        if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(child, LV_OBJ_FLAG_SCROLLABLE))
+            return child;
+    }
+    return nullptr;
+}
+
+static void pagerChatFocused(lv_event_t *event)
+{
+    lv_obj_t *target = static_cast<lv_obj_t *>(lv_event_get_target(event));
+    lv_group_t *group = target ? lv_obj_get_group(target) : nullptr;
+    if (group && pagerActiveChat())
+        lv_group_set_editing(group, true);
+}
+
+static void pagerChatKey(lv_event_t *event)
+{
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev || lv_indev_get_type(indev) != LV_INDEV_TYPE_ENCODER)
+        return;
+
+    const uint32_t key = lv_event_get_key(event);
+    if (key != LV_KEY_RIGHT && key != LV_KEY_LEFT)
+        return;
+
+    lv_obj_t *chat = pagerActiveChat();
+    if (!chat)
+        return;
+
+    int32_t lineHeight = 16;
+    if (lv_obj_get_child_count(chat)) {
+        lv_obj_t *bubble = lv_obj_get_child(chat, 0);
+        lv_obj_t *label = bubble && lv_obj_get_child_count(bubble) ? lv_obj_get_child(bubble, 0) : nullptr;
+        if (label && lv_obj_get_child_count(label))
+            label = lv_obj_get_child(label, 0);
+        if (label) {
+            const lv_font_t *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+            if (font)
+                lineHeight = lv_font_get_line_height(font);
+        }
+    }
+
+    lv_obj_scroll_by_bounded(chat, 0, key == LV_KEY_RIGHT ? -lineHeight : lineHeight, LV_ANIM_OFF);
+    lv_event_stop_processing(event);
+}
+
+static void pagerSyncChatEncoderMode()
+{
+    static bool chatEncoderMode = false;
+    lv_obj_t *input = objects.message_input_area;
+    lv_group_t *group = input ? lv_obj_get_group(input) : nullptr;
+    if (!group)
+        return;
+
+    lv_obj_t *chat = pagerActiveChat();
+    lv_obj_t *focused = lv_group_get_focused(group);
+    bool chatFocus = focused == input;
+    for (lv_obj_t *parent = focused; chat && parent; parent = lv_obj_get_parent(parent)) {
+        if (parent == chat) {
+            chatFocus = true;
+            break;
+        }
+    }
+    if (chat && chatFocus) {
+        lv_group_set_editing(group, true);
+        chatEncoderMode = true;
+    } else if (chatEncoderMode) {
+        lv_group_set_editing(group, false);
+        chatEncoderMode = false;
+    }
+}
+
+static lv_obj_tree_walk_res_t pagerInstallChatScrollOnFocus(lv_obj_t *obj, void *);
+
+static void pagerChatChildCreated(lv_event_t *event)
+{
+    auto *child = static_cast<lv_obj_t *>(lv_event_get_param(event));
+    if (child)
+        lv_obj_tree_walk(child, pagerInstallChatScrollOnFocus, nullptr);
+}
+
+static lv_obj_tree_walk_res_t pagerInstallChatScrollOnFocus(lv_obj_t *obj, void *)
+{
+    if (!obj)
+        return LV_OBJ_TREE_WALK_NEXT;
+
+    if (lv_obj_check_type(obj, &lv_label_class) && pagerHasScrollableChatAncestor(obj)) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+        lv_obj_add_event_cb(obj, pagerChatFocused, LV_EVENT_FOCUSED, nullptr);
+        lv_obj_add_event_cb(obj, pagerChatKey, LV_EVENT_KEY, nullptr);
+    } else {
+        lv_obj_add_event_cb(obj, pagerChatChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
+    }
+    return LV_OBJ_TREE_WALK_NEXT;
+}
+
+static void pagerEnableChatScrollOnFocus()
+{
+    if (objects.messages_panel)
+        lv_obj_tree_walk(objects.messages_panel, pagerInstallChatScrollOnFocus, nullptr);
+}
 #endif
 
 #if defined(_WIN32)
@@ -1150,6 +1270,9 @@ void TFTView_320x240::init_screens(void)
     ui_events_init();
 #if defined(T_LORA_PAGER)
     pagerApplySettingsLayout();
+    lv_obj_add_event_cb(objects.message_input_area, pagerChatFocused, LV_EVENT_FOCUSED, nullptr);
+    lv_obj_add_event_cb(objects.message_input_area, pagerChatKey, LV_EVENT_KEY, nullptr);
+    pagerEnableChatScrollOnFocus();
 #endif
 
     // load main screen
@@ -10580,6 +10703,9 @@ void TFTView_320x240::updateFreeMem(void)
 void TFTView_320x240::task_handler(void)
 {
     MeshtasticView::task_handler();
+#if defined(T_LORA_PAGER)
+    pagerSyncChatEncoderMode();
+#endif
 
     if (screensInitialised) {
 
