@@ -1077,6 +1077,8 @@ bool TFTView_320x240::setupUIConfig(const meshtastic_DeviceUIConfig &uiconfig)
         dispatcher.registerHandler(input_policy::UICommand::QuickChat, [this](const input_policy::CommandPayload &) {
             if (screenLocked)
                 return;
+            if (activeSettings != eNone)
+                return;
             if (!activePanel)
                 return;
             if (activePanel != objects.messages_panel) {
@@ -3351,6 +3353,7 @@ void TFTView_320x240::ui_event_MsgPopupButton(lv_event_t *e)
     if (target == objects.msg_popup_panel) {
         THIS->hideMessagePopup();
     } else { // msg button was clicked
+        THIS->cleanupAllOverlays();
         uint32_t channelOrNode = (uintptr_t)objects.msg_popup_button->user_data;
         if (channelOrNode < c_max_channels) {
             uint8_t ch = (uint8_t)channelOrNode;
