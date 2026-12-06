@@ -102,6 +102,135 @@ static void sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t
 #endif
 static lv_obj_t *keyboardBacklightLabel = nullptr;
 static lv_obj_t *keyboardBacklightSlider = nullptr;
+static void centerSettingsDescription(lv_obj_t *label)
+{
+    if (!label)
+        return;
+
+    const lv_coord_t y = lv_obj_get_y(label);
+    lv_obj_set_width(label, LV_PCT(90));
+    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+}
+
+static void centerSettingsControlText(lv_obj_t *control)
+{
+    lv_obj_set_style_text_align(control, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(control); ++i) {
+        lv_obj_t *child = lv_obj_get_child(control, i);
+        if (lv_obj_check_type(child, &lv_label_class))
+            lv_obj_set_style_text_align(child, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
+
+    if (lv_obj_check_type(control, &lv_dropdown_class)) {
+        if (lv_obj_t *list = lv_dropdown_get_list(control)) {
+            lv_obj_set_style_text_align(list, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+            for (uint32_t i = 0; i < lv_obj_get_child_count(list); ++i) {
+                lv_obj_t *item = lv_obj_get_child(list, i);
+                lv_obj_set_style_text_align(item, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+            }
+        }
+    }
+}
+
+static void centerSettingsPanelDescriptions(lv_obj_t *panel)
+{
+    if (!panel)
+        return;
+
+    lv_obj_update_layout(panel);
+    const uint32_t childCount = lv_obj_get_child_count(panel);
+    const lv_coord_t panelWidth = lv_obj_get_width(panel);
+    for (uint32_t i = 0; i < childCount; ++i) {
+        lv_obj_t *label = lv_obj_get_child(panel, i);
+        if (!lv_obj_check_type(label, &lv_label_class))
+            continue;
+
+        const bool isValueLabel = label == objects.frequency_slot_label || label == objects.settings_brightness_label ||
+                                  label == objects.settings_screen_timeout_label;
+        const bool isWideCaption = lv_obj_get_width(label) * 10 >= panelWidth * 7;
+        const bool isTimezoneCaption = panel == objects.settings_timezone && label == lv_obj_get_child(panel, 0);
+        if (!isValueLabel && !isWideCaption && !isTimezoneCaption)
+            continue;
+
+        const lv_coord_t labelY = lv_obj_get_y(label);
+        for (uint32_t j = 0; j < childCount; ++j) {
+            lv_obj_t *control = lv_obj_get_child(panel, j);
+            const bool isField = lv_obj_check_type(control, &lv_slider_class) ||
+                                 lv_obj_check_type(control, &lv_textarea_class) ||
+                                 lv_obj_check_type(control, &lv_dropdown_class);
+            if (isField && lv_obj_get_y(control) > labelY) {
+                centerSettingsDescription(label);
+                break;
+            }
+        }
+    }
+
+    for (uint32_t i = 0; i < childCount; ++i) {
+        lv_obj_t *control = lv_obj_get_child(panel, i);
+        const bool isTextarea = lv_obj_check_type(control, &lv_textarea_class);
+        const bool isDropdown = lv_obj_check_type(control, &lv_dropdown_class);
+        const bool isField = isTextarea || isDropdown || lv_obj_check_type(control, &lv_slider_class);
+        if (!isField)
+            continue;
+
+        if (isTextarea || isDropdown)
+            centerSettingsControlText(control);
+
+        const lv_coord_t controlY = lv_obj_get_y(control);
+        const lv_coord_t controlWidth = lv_obj_get_width(control);
+        const lv_coord_t centeredX = (panelWidth - controlWidth) / 2;
+        bool hasSideLabel = false;
+        bool overlapsAccessory = false;
+        for (uint32_t j = 0; j < childCount; ++j) {
+            lv_obj_t *sibling = lv_obj_get_child(panel, j);
+            if (lv_obj_check_type(sibling, &lv_label_class)) {
+                if (lv_obj_get_width(sibling) * 10 >= panelWidth * 7)
+                    continue;
+
+                lv_coord_t labelDelta = lv_obj_get_y(sibling) - controlY;
+                if (labelDelta < 0)
+                    labelDelta = -labelDelta;
+                if (labelDelta <= 12) {
+                    hasSideLabel = true;
+                    break;
+                }
+            }
+
+            const bool isAccessory = lv_obj_check_type(sibling, &lv_button_class) ||
+                                     lv_obj_check_type(sibling, &lv_imagebutton_class);
+            if (isAccessory && sibling != control) {
+                lv_coord_t rowDelta = lv_obj_get_y(sibling) - controlY;
+                if (rowDelta < 0)
+                    rowDelta = -rowDelta;
+                const lv_coord_t siblingX = lv_obj_get_x(sibling);
+                const lv_coord_t siblingRight = siblingX + lv_obj_get_width(sibling);
+                if (rowDelta <= 3 && centeredX < siblingRight && centeredX + controlWidth > siblingX)
+                    overlapsAccessory = true;
+            }
+        }
+
+        if (!hasSideLabel && !overlapsAccessory)
+            lv_obj_align(control, LV_ALIGN_TOP_MID, 0, controlY);
+    }
+}
+
+static void normalizeSettingsTwoRowForm(lv_obj_t *panel)
+{
+    if (!panel)
+        return;
+
+    for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i) {
+        lv_obj_t *child = lv_obj_get_child(panel, i);
+        const lv_coord_t y = lv_obj_get_y(child);
+        if (y >= 15 && y <= 24)
+            lv_obj_set_y(child, 20);
+        else if (y >= 50 && y <= 64)
+            lv_obj_set_y(child, 55);
+        else if (y >= 70 && y <= 84)
+            lv_obj_set_y(child, 75);
+    }
+}
 static uint8_t originalKeyboardBacklightBrightness = 0;
 
 static void updateKeyboardBacklightControls(uint8_t brightness)
@@ -283,6 +412,9 @@ static void pagerCreateTiltReturnSwitch()
     lv_obj_t *panel = objects.settings_screen_timeout_panel;
     if (!panel || !objects.screen_timeout_slider || pagerTiltReturnSwitch)
         return;
+
+    lv_obj_set_height(panel, 130);
+    lv_obj_set_y(objects.obj12, 70);
 
     auto *label = lv_label_create(panel);
     lv_label_set_text(label, _("Tilt to wake"));
@@ -1255,8 +1387,19 @@ void TFTView_320x240::init_screens(void)
     lv_slider_set_range(objects.screen_timeout_slider, 0, 90);
 #endif
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_size(objects.settings_timezone, 220, 180);
+    constexpr lv_coord_t settingsPanelWidth = 240;
+    lv_obj_set_height(objects.settings_timezone, 180);
     lv_obj_set_pos(objects.settings_timezone, LV_PCT(3), LV_PCT(10));
+    lv_obj_t *settingsPanels[] = {
+        objects.settings_reboot_panel,      objects.settings_username_panel,    objects.settings_channel_panel,
+        objects.settings_region_panel,      objects.settings_modem_preset_panel, objects.settings_device_role_panel,
+        objects.settings_wifi_panel,        objects.settings_brightness_panel,  objects.settings_theme_panel,
+        objects.settings_screen_timeout_panel, objects.settings_screen_lock_panel, objects.settings_input_control_panel,
+        objects.settings_alert_buzzer_panel, objects.settings_language_panel, objects.settings_timezone,
+        objects.settings_backup_restore_panel, objects.settings_reset_panel, objects.settings_modify_channel_panel,
+    };
+    for (lv_obj_t *panel : settingsPanels)
+        lv_obj_set_width(panel, settingsPanelWidth);
     lv_label_set_text(lv_obj_get_child(objects.settings_timezone, 0), _("Timezone"));
     lv_obj_add_flag(lv_obj_get_child(objects.settings_timezone, 2), LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(objects.settings_tzcity, LV_OBJ_FLAG_HIDDEN);
@@ -1909,6 +2052,30 @@ void TFTView_320x240::apply_hotfix(void)
         lv_obj_set_style_pad_top(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_pad_bottom(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
     }
+    for (lv_obj_t *panel : {objects.settings_username_panel, objects.settings_wifi_panel,
+                            objects.settings_modify_channel_panel})
+        normalizeSettingsTwoRowForm(panel);
+
+    lv_obj_set_y(lv_obj_get_child(objects.settings_screen_lock_panel, 2), 40);
+    lv_obj_set_y(lv_obj_get_child(objects.settings_screen_lock_panel, 4), 75);
+    lv_obj_set_y(objects.settings_mouse_input_dropdown, 0);
+    lv_obj_set_y(lv_obj_get_child(objects.settings_input_control_panel, 2), 50);
+    lv_obj_set_y(objects.settings_keyboard_input_dropdown, 45);
+    lv_obj_set_y(objects.settings_backup_checkbox, 0);
+    lv_obj_set_y(objects.settings_restore_checkbox, 30);
+    lv_obj_set_y(objects.settings_backup_restore_dropdown, 60);
+    for (lv_obj_t *panel : {objects.settings_reboot_panel, objects.settings_username_panel,
+                            objects.settings_channel_panel, objects.settings_region_panel,
+                            objects.settings_modem_preset_panel, objects.settings_device_role_panel,
+                            objects.settings_wifi_panel, objects.settings_brightness_panel,
+                            objects.settings_theme_panel, objects.settings_screen_timeout_panel,
+                            objects.settings_screen_lock_panel, objects.settings_input_control_panel,
+                            objects.settings_alert_buzzer_panel, objects.settings_language_panel,
+                            objects.settings_timezone, objects.settings_backup_restore_panel,
+                            objects.settings_reset_panel, objects.settings_modify_channel_panel,
+                            objects.settings_about_panel})
+        centerSettingsPanelDescriptions(panel);
+
     // lv_imagebutton widgets are not group-default in LVGL, so add map controls explicitly.
     if (lv_group_t *group = lv_group_get_default()) {
         lv_group_add_obj(group, objects.nav_button);
@@ -4230,8 +4397,9 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
         if (THIS->displaydriver->hasKeyboardBacklightControl()) {
             if (!keyboardBacklightSlider) {
                 keyboardBacklightLabel = lv_label_create(objects.settings_brightness_panel);
-                lv_obj_set_pos(keyboardBacklightLabel, 10, 54);
+                lv_obj_set_pos(keyboardBacklightLabel, 10, 55);
                 lv_obj_set_size(keyboardBacklightLabel, 200, LV_SIZE_CONTENT);
+                centerSettingsDescription(keyboardBacklightLabel);
 
                 keyboardBacklightSlider = lv_slider_create(objects.settings_brightness_panel);
                 lv_obj_set_pos(keyboardBacklightSlider, LV_PCT(10), 80);
@@ -4438,15 +4606,16 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
         lv_dropdown_set_selected(objects.settings_ringtone_dropdown, THIS->db.uiConfig.ring_tone_id - 1);
 #if defined(USE_I2S_BUZZER)
 #if defined(HAS_DRV2605)
-        constexpr int alertVolumeLabelY = 94;
-        constexpr int alertVolumeSliderY = 122;
+        constexpr int alertVolumeLabelY = 95;
+        constexpr int alertVolumeSliderY = 125;
 #else
-        constexpr int alertVolumeLabelY = 64;
-        constexpr int alertVolumeSliderY = 92;
+        constexpr int alertVolumeLabelY = 65;
+        constexpr int alertVolumeSliderY = 95;
 #endif
         if (!alertVolumeSlider) {
             alertVolumeLabel = lv_label_create(objects.settings_alert_buzzer_panel);
             lv_obj_set_pos(alertVolumeLabel, 10, alertVolumeLabelY);
+            centerSettingsDescription(alertVolumeLabel);
             alertVolumeSlider = lv_slider_create(objects.settings_alert_buzzer_panel);
             lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), alertVolumeSliderY);
             lv_obj_set_size(alertVolumeSlider, LV_PCT(80), 10);
