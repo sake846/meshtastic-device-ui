@@ -2009,6 +2009,15 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_FOCUSED);
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_FOCUS_KEY);
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_PRESSED);
+    const lv_style_selector_t sidebarFocusSelectors[] = {
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED | (lv_style_selector_t)LV_STATE_FOCUS_KEY};
+    for (lv_obj_t *button : {objects.home_button, objects.nodes_button, objects.groups_button,
+                            objects.messages_button, objects.map_button, objects.settings_button})
+        for (lv_style_selector_t selector : sidebarFocusSelectors)
+            lv_obj_set_style_border_side(button, LV_BORDER_SIDE_NONE,
+                                         selector);
     pagerApplyScrollOnFocus(objects.home_container);
     pagerApplyScrollOnFocus(objects.groups_panel);
     pagerApplyScrollOnFocus(objects.settings_channel_panel);
