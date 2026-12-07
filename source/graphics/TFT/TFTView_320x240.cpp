@@ -416,7 +416,11 @@ static void pagerCreateTiltReturnSwitch()
         return;
 
     lv_obj_set_height(panel, 130);
-    lv_obj_set_y(objects.obj12, 70);
+    lv_obj_set_size(objects.obj12, 160, 50);
+    lv_obj_align(objects.obj12, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_set_height(lv_obj_get_parent(objects.obj12__ok_button_w), 50);
+    lv_obj_set_height(objects.obj12__ok_button_w, 28);
+    lv_obj_set_height(objects.obj12__cancel_button_w, 28);
 
     auto *label = lv_label_create(panel);
     lv_label_set_text(label, _("Tilt to wake"));
@@ -445,6 +449,17 @@ static void pagerCreateTiltReturnSwitch()
     }
 }
 
+static void pagerUpdateScreenTimeoutLabel(lv_obj_t *slider)
+{
+    char buf[20];
+    const uint32_t value = static_cast<uint32_t>(lv_slider_get_value(slider)) * 10;
+    if (value == 0)
+        lv_snprintf(buf, sizeof(buf), _("Timeout: off"));
+    else
+        lv_snprintf(buf, sizeof(buf), _("Timeout: %ds"), value);
+    lv_label_set_text(objects.settings_screen_timeout_label, buf);
+}
+
 static void pagerScreenTimeoutSliderInput(lv_event_t *event)
 {
     int32_t delta = 0;
@@ -470,6 +485,7 @@ static void pagerScreenTimeoutSliderInput(lv_event_t *event)
 
     lv_obj_t *slider = lv_event_get_target_obj(event);
     lv_slider_set_value(slider, lv_slider_get_value(slider) + delta, LV_ANIM_OFF);
+    pagerUpdateScreenTimeoutLabel(slider);
     lv_event_stop_processing(event);
 }
 
@@ -2029,7 +2045,9 @@ static void pagerApplyScrollOnFocus(lv_obj_t *panel)
 void TFTView_320x240::apply_hotfix(void)
 {
 #if defined(T_LORA_PAGER)
-    lv_obj_set_style_border_side(objects.home_button, LV_BORDER_SIDE_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
+    for (lv_obj_t *button : {objects.home_button, objects.nodes_button, objects.groups_button,
+                             objects.messages_button, objects.map_button, objects.settings_button})
+        lv_obj_set_style_border_side(button, LV_BORDER_SIDE_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
 #endif
 #if defined(INPUTDRIVER_ROTARY_TYPE)
     lv_obj_set_style_flex_flow(objects.home_container, LV_FLEX_FLOW_ROW_WRAP, LV_PART_MAIN | LV_STATE_FOCUSED);
@@ -4543,6 +4561,7 @@ void TFTView_320x240::ui_event_timeout_button(lv_event_t *e)
         pagerCreateTiltReturnSwitch();
         lv_obj_clear_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
         lv_slider_set_value(objects.screen_timeout_slider, timeout / 10, LV_ANIM_OFF);
+        pagerUpdateScreenTimeoutLabel(objects.screen_timeout_slider);
 #else
         lv_slider_set_value(objects.screen_timeout_slider, timeout, LV_ANIM_OFF);
 #endif
@@ -7605,19 +7624,19 @@ void TFTView_320x240::ui_event_cancel(lv_event_t *e)
 void TFTView_320x240::ui_event_screen_timeout_slider(lv_event_t *e)
 {
     lv_obj_t *slider = lv_event_get_target_obj(e);
+#if defined(T_LORA_PAGER)
+    pagerUpdateScreenTimeoutLabel(slider);
+#else
     char buf[20];
     uint32_t value = lv_slider_get_value(slider);
-#if defined(T_LORA_PAGER)
-    value *= 10;
-#else
     if (value > 5)
         value -= value % 5;
-#endif
     if (value == 0)
         lv_snprintf(buf, sizeof(buf), _("Timeout: off"));
     else
         lv_snprintf(buf, sizeof(buf), _("Timeout: %ds"), value);
     lv_label_set_text(objects.settings_screen_timeout_label, buf);
+#endif
 }
 
 void TFTView_320x240::ui_event_brightness_slider(lv_event_t *e)
