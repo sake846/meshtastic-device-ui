@@ -184,6 +184,8 @@ static void centerSettingsPanelDescriptions(lv_obj_t *panel)
         bool overlapsAccessory = false;
         for (uint32_t j = 0; j < childCount; ++j) {
             lv_obj_t *sibling = lv_obj_get_child(panel, j);
+            if (lv_obj_has_flag(sibling, LV_OBJ_FLAG_HIDDEN))
+                continue;
             if (lv_obj_check_type(sibling, &lv_label_class)) {
                 if (lv_obj_get_width(sibling) * 10 >= panelWidth * 7)
                     continue;
@@ -395,10 +397,11 @@ static void pagerApplySettingsLayout()
         objects.mesh_detector_panel, objects.signal_scanner_panel, objects.trace_route_panel, objects.details_panel,
         objects.settings_timezone, objects.tools_statistics_panel, objects.tools_packet_log_panel};
     for (lv_obj_t *panel : settingsPanels) {
-        if (panel)
+        if (panel) {
             lv_obj_tree_walk(panel, pagerCompactSettingsControls, nullptr);
+            centerSettingsPanelDescriptions(panel);
+        }
     }
-
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -1387,9 +1390,9 @@ void TFTView_320x240::init_screens(void)
     lv_slider_set_range(objects.screen_timeout_slider, 0, 90);
 #endif
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
-    constexpr lv_coord_t settingsPanelWidth = 240;
+    constexpr lv_coord_t settingsPanelWidth = 280;
     lv_obj_set_height(objects.settings_timezone, 180);
-    lv_obj_set_pos(objects.settings_timezone, LV_PCT(3), LV_PCT(10));
+    lv_obj_set_pos(objects.settings_timezone, 0, LV_PCT(10));
     lv_obj_t *settingsPanels[] = {
         objects.settings_reboot_panel,      objects.settings_username_panel,    objects.settings_channel_panel,
         objects.settings_region_panel,      objects.settings_modem_preset_panel, objects.settings_device_role_panel,
@@ -1398,8 +1401,10 @@ void TFTView_320x240::init_screens(void)
         objects.settings_alert_buzzer_panel, objects.settings_language_panel, objects.settings_timezone,
         objects.settings_backup_restore_panel, objects.settings_reset_panel, objects.settings_modify_channel_panel,
     };
-    for (lv_obj_t *panel : settingsPanels)
+    for (lv_obj_t *panel : settingsPanels) {
         lv_obj_set_width(panel, settingsPanelWidth);
+        lv_obj_set_x(panel, 0);
+    }
     lv_label_set_text(lv_obj_get_child(objects.settings_timezone, 0), _("Timezone"));
     lv_obj_add_flag(lv_obj_get_child(objects.settings_timezone, 2), LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(objects.settings_tzcity, LV_OBJ_FLAG_HIDDEN);
@@ -2009,6 +2014,7 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_FOCUSED);
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_FOCUS_KEY);
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_PRESSED);
+#if !defined(T_LORA_PAGER)
     const lv_style_selector_t sidebarFocusSelectors[] = {
         (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
         (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
@@ -2018,6 +2024,7 @@ void TFTView_320x240::apply_hotfix(void)
         for (lv_style_selector_t selector : sidebarFocusSelectors)
             lv_obj_set_style_border_side(button, LV_BORDER_SIDE_NONE,
                                          selector);
+#endif
     pagerApplyScrollOnFocus(objects.home_container);
     pagerApplyScrollOnFocus(objects.groups_panel);
     pagerApplyScrollOnFocus(objects.settings_channel_panel);
