@@ -133,6 +133,13 @@ static void centerSettingsControlText(lv_obj_t *control)
     }
 }
 
+static void compactSettingsDropdownList(lv_event_t *event)
+{
+    lv_obj_t *dropdown = lv_event_get_target_obj(event);
+    if (lv_obj_t *list = lv_dropdown_get_list(dropdown))
+        lv_obj_set_style_text_line_space(list, -2, LV_PART_SELECTED);
+}
+
 static void centerSettingsPanelDescriptions(lv_obj_t *panel)
 {
     if (!panel)
@@ -415,10 +422,10 @@ static void pagerCreateTiltReturnSwitch()
     if (!panel || !objects.screen_timeout_slider || pagerTiltReturnSwitch)
         return;
 
-    lv_obj_set_height(panel, 130);
-    lv_obj_set_size(objects.obj12, 160, 50);
-    lv_obj_align(objects.obj12, LV_ALIGN_BOTTOM_MID, 0, -4);
-    lv_obj_set_height(lv_obj_get_parent(objects.obj12__ok_button_w), 50);
+    lv_obj_set_height(panel, 140);
+    lv_obj_set_size(objects.obj12, 160, 40);
+    lv_obj_align(objects.obj12, LV_ALIGN_BOTTOM_MID, 0, -6);
+    lv_obj_set_height(lv_obj_get_parent(objects.obj12__ok_button_w), 40);
     lv_obj_set_height(objects.obj12__ok_button_w, 28);
     lv_obj_set_height(objects.obj12__cancel_button_w, 28);
 
@@ -1435,8 +1442,8 @@ void TFTView_320x240::init_screens(void)
 #endif
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
     constexpr lv_coord_t settingsPanelWidth = 280;
-    lv_obj_set_height(objects.settings_timezone, 180);
-    lv_obj_set_pos(objects.settings_timezone, 0, LV_PCT(10));
+    lv_obj_set_height(objects.settings_timezone, 130);
+    lv_obj_set_pos(objects.settings_timezone, 0, LV_PCT(20));
     lv_obj_t *settingsPanels[] = {
         objects.settings_reboot_panel,      objects.settings_username_panel,    objects.settings_channel_panel,
         objects.settings_region_panel,      objects.settings_modem_preset_panel, objects.settings_device_role_panel,
@@ -2116,6 +2123,8 @@ void TFTView_320x240::apply_hotfix(void)
         lv_obj_set_height(dropdown, 25);
         lv_obj_set_style_pad_top(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_pad_bottom(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_text_line_space(dropdown, -2, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_add_event_cb(dropdown, compactSettingsDropdownList, LV_EVENT_READY, nullptr);
     }
     for (lv_obj_t *panel : {objects.settings_username_panel, objects.settings_wifi_panel,
                             objects.settings_modify_channel_panel})
@@ -4469,16 +4478,22 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
         uint32_t brightness = round(THIS->db.uiConfig.screen_brightness * 100.0 / 255.0);
         lv_snprintf(buf, sizeof(buf), _("Brightness: %d%%"), brightness);
         lv_label_set_text(objects.settings_brightness_label, buf);
+        lv_obj_set_width(objects.settings_brightness_label, LV_PCT(100));
+        lv_obj_align(objects.settings_brightness_label, LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_set_style_text_align(objects.settings_brightness_label, LV_TEXT_ALIGN_CENTER,
+                                    LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_slider_set_value(objects.brightness_slider, brightness, LV_ANIM_OFF);
+        lv_obj_set_y(objects.brightness_slider, 30);
         if (THIS->displaydriver->hasKeyboardBacklightControl()) {
             if (!keyboardBacklightSlider) {
                 keyboardBacklightLabel = lv_label_create(objects.settings_brightness_panel);
-                lv_obj_set_pos(keyboardBacklightLabel, 10, 55);
-                lv_obj_set_size(keyboardBacklightLabel, 200, LV_SIZE_CONTENT);
-                centerSettingsDescription(keyboardBacklightLabel);
+                lv_obj_set_width(keyboardBacklightLabel, LV_PCT(100));
+                lv_obj_align(keyboardBacklightLabel, LV_ALIGN_TOP_MID, 0, 58);
+                lv_obj_set_style_text_align(keyboardBacklightLabel, LV_TEXT_ALIGN_CENTER,
+                                            LV_PART_MAIN | LV_STATE_DEFAULT);
 
                 keyboardBacklightSlider = lv_slider_create(objects.settings_brightness_panel);
-                lv_obj_set_pos(keyboardBacklightSlider, LV_PCT(10), 80);
+                lv_obj_set_pos(keyboardBacklightSlider, LV_PCT(10), 88);
                 lv_obj_set_size(keyboardBacklightSlider, LV_PCT(80), 10);
                 lv_slider_set_range(keyboardBacklightSlider, 0, 10);
                 lv_obj_add_flag(keyboardBacklightSlider, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -4513,7 +4528,7 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
             originalKeyboardBacklightBrightness = THIS->displaydriver->getKeyboardBacklightBrightness();
             updateKeyboardBacklightControls(originalKeyboardBacklightBrightness);
             lv_obj_set_y(objects.settings_brightness_panel, LV_PCT(15));
-            lv_obj_set_height(objects.settings_brightness_panel, 160);
+            lv_obj_set_height(objects.settings_brightness_panel, 170);
         }
         lv_obj_align(objects.obj10, LV_ALIGN_BOTTOM_MID, 0, -4);
         lv_obj_remove_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
@@ -4692,10 +4707,9 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
 #endif
         if (!alertVolumeSlider) {
             alertVolumeLabel = lv_label_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeLabel, 10, alertVolumeLabelY);
-            centerSettingsDescription(alertVolumeLabel);
+            lv_obj_set_width(alertVolumeLabel, LV_PCT(100));
+            lv_obj_set_style_text_align(alertVolumeLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
             alertVolumeSlider = lv_slider_create(objects.settings_alert_buzzer_panel);
-            lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), alertVolumeSliderY);
             lv_obj_set_size(alertVolumeSlider, LV_PCT(80), 10);
             lv_slider_set_range(alertVolumeSlider, 0, 100);
             lv_obj_set_style_bg_image_src(alertVolumeSlider, &img_knob_logo_image, LV_PART_KNOB | LV_STATE_DEFAULT);
@@ -4710,7 +4724,6 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
             lv_obj_set_style_bg_color(alertVolumeSlider, lv_color_hex(0x436c70), LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_border_color(alertVolumeSlider, lv_color_hex(0x67ea94), LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_border_width(alertVolumeSlider, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_add_flag(alertVolumeSlider, LV_OBJ_FLAG_EVENT_BUBBLE);
             lv_obj_add_event_cb(
                 alertVolumeSlider,
                 [](lv_event_t *event) {
@@ -4722,6 +4735,8 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
             if (lv_group_t *group = lv_obj_get_group(objects.settings_ringtone_dropdown))
                 lv_group_add_obj(group, alertVolumeSlider);
         }
+        lv_obj_set_pos(alertVolumeLabel, 0, alertVolumeLabelY);
+        lv_obj_set_pos(alertVolumeSlider, LV_PCT(10), alertVolumeSliderY);
         lv_slider_set_value(alertVolumeSlider, alertVolume, LV_ANIM_OFF);
         updateAlertVolumeLabel(alertVolumeLabel, alertVolume);
 #endif
@@ -7526,8 +7541,12 @@ void TFTView_320x240::ui_event_cancel(lv_event_t *e)
         }
         case TFTView_320x240::eWifi: {
             lv_obj_add_flag(objects.settings_wifi_panel, LV_OBJ_FLAG_HIDDEN);
-            THIS->enablePanel(objects.home_panel);
-            lv_group_focus_obj(objects.home_wlan_button);
+            if (lv_obj_has_state(objects.tab_page_basic_settings, LV_STATE_DISABLED)) {
+                lv_group_focus_obj(objects.basic_settings_wifi_button);
+            } else {
+                THIS->enablePanel(objects.home_panel);
+                lv_group_focus_obj(objects.home_wlan_button);
+            }
             break;
         }
         case TFTView_320x240::eLanguage: {
