@@ -318,7 +318,6 @@ static void muiQzssStatusTimer(lv_timer_t *)
 
 #if defined(T_LORA_PAGER)
 static lv_obj_t *pagerTiltReturnSwitch = nullptr;
-static bool pagerTiltReturnPending = false;
 
 static lv_obj_tree_walk_res_t pagerCompactSettingsControls(lv_obj_t *obj, void *);
 
@@ -338,6 +337,12 @@ static lv_obj_tree_walk_res_t pagerCompactSettingsControls(lv_obj_t *obj, void *
     else if (lv_obj_check_type(obj, &lv_dropdown_class))
         lv_obj_set_height(obj, 24);
     else {
+        uint32_t buttonCount = 0;
+        for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+            buttonCount += lv_obj_check_type(lv_obj_get_child(obj, i), &lv_button_class);
+        if (buttonCount == 2 && lv_obj_get_height(obj) == 50)
+            lv_obj_set_height(obj, 36);
+
         lv_obj_t *parent = lv_obj_get_parent(obj);
         if (lv_obj_check_type(obj, &lv_label_class) && parent && lv_obj_check_type(parent, &lv_button_class))
             lv_obj_align(obj, LV_ALIGN_CENTER, 0, 0);
@@ -394,8 +399,7 @@ static void pagerApplySettingsLayout()
         objects.settings_screen_timeout_panel, objects.settings_screen_lock_panel, objects.settings_input_control_panel,
         objects.settings_alert_buzzer_panel, objects.settings_language_panel, objects.settings_backup_restore_panel,
         objects.settings_reset_panel, objects.settings_modify_channel_panel, objects.settings_about_panel,
-        objects.mesh_detector_panel, objects.signal_scanner_panel, objects.trace_route_panel, objects.details_panel,
-        objects.settings_timezone, objects.tools_statistics_panel, objects.tools_packet_log_panel};
+        objects.settings_timezone};
     for (lv_obj_t *panel : settingsPanels) {
         if (panel) {
             lv_obj_tree_walk(panel, pagerCompactSettingsControls, nullptr);
@@ -403,11 +407,6 @@ static void pagerApplySettingsLayout()
         }
     }
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
-}
-
-static void pagerTiltReturnValueChanged(lv_event_t *event)
-{
-    pagerTiltReturnPending = lv_obj_has_state(lv_event_get_target_obj(event), LV_STATE_CHECKED);
 }
 
 static void pagerCreateTiltReturnSwitch()
@@ -432,17 +431,46 @@ static void pagerCreateTiltReturnSwitch()
     lv_obj_set_style_border_color(pagerTiltReturnSwitch, lv_color_hex(0x606060), LV_PART_MAIN);
     lv_obj_set_style_bg_color(pagerTiltReturnSwitch, lv_color_white(), LV_PART_KNOB);
     lv_obj_set_style_bg_color(pagerTiltReturnSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_clear_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
+    lv_obj_add_state(pagerTiltReturnSwitch, LV_STATE_DISABLED);
     lv_obj_add_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_remove_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(pagerTiltReturnSwitch, pagerTiltReturnValueChanged, LV_EVENT_VALUE_CHANGED, nullptr);
     if (auto *group = lv_obj_get_group(objects.screen_timeout_slider)) {
-        lv_obj_t *focusOrder[] = {objects.screen_timeout_slider, pagerTiltReturnSwitch, objects.obj12__ok_button_w,
-                                  objects.obj12__cancel_button_w};
+        lv_group_remove_obj(pagerTiltReturnSwitch);
+        lv_obj_t *focusOrder[] = {objects.screen_timeout_slider, objects.obj12__ok_button_w, objects.obj12__cancel_button_w};
         for (lv_obj_t *obj : focusOrder)
             lv_group_remove_obj(obj);
         for (lv_obj_t *obj : focusOrder)
             lv_group_add_obj(group, obj);
     }
+}
+
+static void pagerScreenTimeoutSliderInput(lv_event_t *event)
+{
+    int32_t delta = 0;
+    if (lv_event_get_code(event) == LV_EVENT_ROTARY) {
+        const int32_t rotation = lv_event_get_rotary_diff(event);
+        delta = rotation > 0 ? 1 : rotation < 0 ? -1 : 0;
+    } else {
+        switch (lv_event_get_key(event)) {
+        case LV_KEY_RIGHT:
+        case LV_KEY_UP:
+            delta = 1;
+            break;
+        case LV_KEY_LEFT:
+        case LV_KEY_DOWN:
+            delta = -1;
+            break;
+        default:
+            return;
+        }
+    }
+    if (delta == 0)
+        return;
+
+    lv_obj_t *slider = lv_event_get_target_obj(event);
+    lv_slider_set_value(slider, lv_slider_get_value(slider) + delta, LV_ANIM_OFF);
+    lv_event_stop_processing(event);
 }
 
 static bool pagerHasScrollableChatAncestor(lv_obj_t *obj)
@@ -2247,6 +2275,9 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_add_flag(objects.detector_radar_panel, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(objects.detected_node_button, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(objects.detector_start_label, _("Start"));
+    lv_obj_set_style_radius(objects.detector_start_button, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_radius(objects.signal_scanner_start_button, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_radius(objects.trace_route_start_button, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_remove_flag(objects.detector_start_button_panel, LV_OBJ_FLAG_HIDDEN);
 
     lv_textarea_set_placeholder_text(objects.message_input_area, _("Enter Text ..."));
@@ -2515,7 +2546,9 @@ void TFTView_320x240::ui_events_init(void)
     // Global screen key handler for ESC key navigation
     lv_obj_add_event_cb(objects.main_screen, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(objects.boot_screen, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
-    for (lv_obj_t *button : {objects.detector_start_button, objects.detector_contact_button, objects.detected_node_button})
+    for (lv_obj_t *button : {objects.detector_start_button, objects.detector_contact_button, objects.detected_node_button,
+                             objects.signal_scanner_node_button, objects.signal_scanner_start_button,
+                             objects.trace_route_to_button, objects.trace_route_start_button})
         lv_obj_add_event_cb(button, this->ui_event_ScreenKey, LV_EVENT_KEY, NULL);
     if (displaydriver->hasTouch()) {
         for (lv_obj_t *button : {objects.tools_mesh_detector_button, objects.tools_signal_scanner_button,
@@ -2653,6 +2686,12 @@ void TFTView_320x240::ui_events_init(void)
 
     // sliders
     lv_obj_add_event_cb(objects.screen_timeout_slider, ui_event_screen_timeout_slider, LV_EVENT_VALUE_CHANGED, NULL);
+#if defined(T_LORA_PAGER)
+    lv_obj_add_event_cb(objects.screen_timeout_slider, pagerScreenTimeoutSliderInput,
+                        static_cast<lv_event_code_t>(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
+    lv_obj_add_event_cb(objects.screen_timeout_slider, pagerScreenTimeoutSliderInput,
+                        static_cast<lv_event_code_t>(LV_EVENT_ROTARY | LV_EVENT_PREPROCESS), nullptr);
+#endif
     lv_obj_add_event_cb(objects.brightness_slider, ui_event_brightness_slider, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(objects.frequency_slot_slider, ui_event_frequency_slot_slider, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -4455,6 +4494,7 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
             lv_obj_set_y(objects.settings_brightness_panel, LV_PCT(15));
             lv_obj_set_height(objects.settings_brightness_panel, 160);
         }
+        lv_obj_align(objects.obj10, LV_ALIGN_BOTTOM_MID, 0, -4);
         lv_obj_remove_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
         lv_group_focus_obj(objects.brightness_slider);
         THIS->disablePanel(objects.controller_panel);
@@ -4498,8 +4538,7 @@ void TFTView_320x240::ui_event_timeout_button(lv_event_t *e)
         lv_obj_remove_flag(objects.settings_screen_timeout_panel, LV_OBJ_FLAG_HIDDEN);
 #if defined(T_LORA_PAGER)
         pagerCreateTiltReturnSwitch();
-        pagerTiltReturnPending = THIS->db.config.display.wake_on_tap_or_motion;
-        lv_obj_set_state(pagerTiltReturnSwitch, LV_STATE_CHECKED, pagerTiltReturnPending);
+        lv_obj_clear_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
         lv_slider_set_value(objects.screen_timeout_slider, timeout / 10, LV_ANIM_OFF);
 #else
         lv_slider_set_value(objects.screen_timeout_slider, timeout, LV_ANIM_OFF);
@@ -4612,6 +4651,7 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
 #else
         lv_obj_set_height(objects.settings_alert_buzzer_panel, 160);
 #endif
+        lv_obj_align(objects.obj15, LV_ALIGN_BOTTOM_MID, 0, -4);
         // populate dropdown
         if (lv_dropdown_get_option_count(objects.settings_ringtone_dropdown) <= 1) {
             for (int i = 2; i < numRingtones; i++) {
@@ -7170,8 +7210,8 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
             }
 #if defined(T_LORA_PAGER)
             meshtastic_Config_DisplayConfig &display = THIS->db.config.display;
-            if (display.wake_on_tap_or_motion != pagerTiltReturnPending) {
-                display.wake_on_tap_or_motion = pagerTiltReturnPending;
+            if (display.wake_on_tap_or_motion) {
+                display.wake_on_tap_or_motion = false;
                 THIS->controller->sendConfig(meshtastic_Config_DisplayConfig{display}, THIS->ownNode);
             }
 #endif
@@ -7480,9 +7520,8 @@ void TFTView_320x240::ui_event_cancel(lv_event_t *e)
         }
         case TFTView_320x240::eScreenTimeout: {
 #if defined(T_LORA_PAGER)
-            pagerTiltReturnPending = THIS->db.config.display.wake_on_tap_or_motion;
             if (pagerTiltReturnSwitch)
-                lv_obj_set_state(pagerTiltReturnSwitch, LV_STATE_CHECKED, pagerTiltReturnPending);
+                lv_obj_clear_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
 #endif
             lv_obj_add_flag(objects.settings_screen_timeout_panel, LV_OBJ_FLAG_HIDDEN);
             lv_group_focus_obj(objects.basic_settings_timeout_button);
@@ -8665,6 +8704,7 @@ void TFTView_320x240::addNodeToTraceRoute(uint32_t nodeNum, lv_obj_t *panel)
 
     const NodeRecord *record = nodeRecord(nodeNum);
     lv_obj_t *btn = lv_button_create(panel);
+    lv_obj_add_event_cb(btn, ui_event_ScreenKey, LV_EVENT_KEY, nullptr);
     // objects.trace_route_to_button = btn;
     lv_obj_set_pos(btn, 0, 0);
     lv_obj_set_size(btn, LV_PCT(100), 38);
@@ -10189,6 +10229,12 @@ void TFTView_320x240::setGroupFocus(lv_obj_t *panel)
         setMapInputState(input_policy::FocusSemantic::Map);
     } else if (panel == objects.mesh_detector_panel) {
         lv_group_focus_obj(objects.detector_start_button);
+    } else if (panel == objects.signal_scanner_panel) {
+        lv_group_focus_obj(currentNode && THIS->nodeRecord(currentNode) ? objects.signal_scanner_start_button :
+                                                                          objects.signal_scanner_node_button);
+    } else if (panel == objects.trace_route_panel) {
+        lv_group_focus_obj(currentNode && THIS->nodeRecord(currentNode) ? objects.trace_route_start_button :
+                                                                          objects.trace_route_to_button);
     } else if (panel == objects.settings_about_panel) {
         lv_group_focus_obj(objects.settings_about_panel);
         input_policy::InputContextState::instance().setFocusSemantic(input_policy::FocusSemantic::Scrollable);

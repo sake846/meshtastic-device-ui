@@ -333,8 +333,7 @@ void TLoraPagerKeyboardInputDriver::readKeyboard(uint8_t address, lv_indev_t *in
                    !(textArea && pagerFunctionModifierForChatScroll)) {
             if (pagerBacklightToggleCallback)
                 pagerBacklightToggleCallback();
-            pagerKeyboardModifiers = 0;
-            setPagerFunctionModifierActive(false);
+            pagerKeyboardModifiers &= 0x02;
         } else if (keyIndex == 19 || keyIndex == 29) {
 #if defined(INPUTDRIVER_ROTARY_TYPE)
             if (keyIndex == 19 && !(pagerKeyboardModifiers & 0x02) &&
