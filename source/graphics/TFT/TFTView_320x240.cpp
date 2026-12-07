@@ -2028,6 +2028,9 @@ static void pagerApplyScrollOnFocus(lv_obj_t *panel)
 
 void TFTView_320x240::apply_hotfix(void)
 {
+#if defined(T_LORA_PAGER)
+    lv_obj_set_style_border_side(objects.home_button, LV_BORDER_SIDE_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
+#endif
 #if defined(INPUTDRIVER_ROTARY_TYPE)
     lv_obj_set_style_flex_flow(objects.home_container, LV_FLEX_FLOW_ROW_WRAP, LV_PART_MAIN | LV_STATE_FOCUSED);
     lv_obj_set_style_flex_cross_place(objects.home_container, LV_FLEX_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_FOCUSED);
