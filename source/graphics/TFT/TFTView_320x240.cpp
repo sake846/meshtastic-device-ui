@@ -136,8 +136,65 @@ static void centerSettingsControlText(lv_obj_t *control)
 static void compactSettingsDropdownList(lv_event_t *event)
 {
     lv_obj_t *dropdown = lv_event_get_target_obj(event);
-    if (lv_obj_t *list = lv_dropdown_get_list(dropdown))
-        lv_obj_set_style_text_line_space(list, -2, LV_PART_SELECTED);
+    if (lv_obj_t *list = lv_dropdown_get_list(dropdown)) {
+#if defined(T_LORA_PAGER)
+        lv_obj_set_style_pad_top(list, 1, LV_PART_MAIN);
+        lv_obj_set_style_pad_bottom(list, 1, LV_PART_MAIN);
+        if (const lv_font_t *font = lv_obj_get_style_text_font(list, LV_PART_MAIN))
+            lv_obj_set_style_text_line_space(list, 22 - lv_font_get_line_height(font), LV_PART_MAIN);
+        if (const lv_font_t *font = lv_obj_get_style_text_font(list, LV_PART_SELECTED))
+            lv_obj_set_style_text_line_space(list, 22 - lv_font_get_line_height(font), LV_PART_SELECTED);
+#else
+        lv_obj_set_style_text_line_space(list, lv_obj_get_style_text_line_space(list, LV_PART_MAIN), LV_PART_SELECTED);
+#endif
+    }
+}
+
+static void applySettingsSliderStyle(lv_obj_t *slider)
+{
+    const lv_style_selector_t knob = LV_PART_KNOB | LV_STATE_DEFAULT;
+    const lv_style_selector_t indicator = LV_PART_INDICATOR | LV_STATE_DEFAULT;
+    const lv_style_selector_t track = LV_PART_MAIN | LV_STATE_DEFAULT;
+
+    lv_obj_set_style_bg_image_src(slider, &img_knob_logo_image, knob);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(0x67ea94), knob);
+    lv_obj_set_style_bg_image_recolor(slider, lv_color_hex(0x000000), knob);
+    lv_obj_set_style_bg_image_recolor_opa(slider, 255, knob);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(0x436c70), indicator);
+    lv_obj_set_style_bg_grad_dir(slider, LV_GRAD_DIR_HOR, indicator);
+    lv_obj_set_style_bg_grad_color(slider, lv_color_hex(0xa8cacd), indicator);
+    lv_obj_set_style_border_color(slider, lv_color_hex(0x67ea94), indicator);
+    lv_obj_set_style_border_width(slider, 1, indicator);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(0x436c70), track);
+    lv_obj_set_style_border_color(slider, lv_color_hex(0x67ea94), track);
+    lv_obj_set_style_border_width(slider, 1, track);
+#if defined(T_LORA_PAGER)
+    lv_obj_set_style_margin_top(slider, 3, track);
+    lv_obj_set_style_margin_bottom(slider, 3, track);
+#endif
+}
+
+static lv_obj_tree_walk_res_t applySettingsControlStyle(lv_obj_t *obj, void *)
+{
+    if (!obj)
+        return LV_OBJ_TREE_WALK_NEXT;
+    if (lv_obj_check_type(obj, &lv_slider_class))
+        applySettingsSliderStyle(obj);
+
+#if defined(T_LORA_PAGER)
+    const bool button = lv_obj_check_type(obj, &lv_button_class);
+    const bool textarea = lv_obj_check_type(obj, &lv_textarea_class);
+    const bool dropdown = lv_obj_check_type(obj, &lv_dropdown_class);
+    const bool toggle = lv_obj_check_type(obj, &lv_switch_class);
+    if (button || textarea || dropdown || toggle) {
+        lv_obj_set_height(obj, 22);
+        if (button || textarea || dropdown) {
+            lv_obj_set_style_pad_top(obj, textarea ? 1 : 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_pad_bottom(obj, textarea ? 1 : 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+        }
+    }
+#endif
+    return LV_OBJ_TREE_WALK_NEXT;
 }
 
 static void centerSettingsPanelDescriptions(lv_obj_t *panel)
@@ -240,6 +297,133 @@ static void normalizeSettingsTwoRowForm(lv_obj_t *panel)
             lv_obj_set_y(child, 75);
     }
 }
+
+struct SettingsFlexChild {
+    lv_obj_t *object;
+    lv_coord_t x;
+    lv_coord_t y;
+};
+
+static bool settingsFlexLayoutInProgress = false;
+
+static uint32_t countSettingsFlexButtons(lv_obj_t *object)
+{
+    uint32_t count = lv_obj_check_type(object, &lv_button_class) ? 1 : 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
+        count += countSettingsFlexButtons(lv_obj_get_child(object, i));
+    return count;
+}
+
+static lv_coord_t settingsFlexRowOrder(lv_obj_t *row)
+{
+    return static_cast<lv_coord_t>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(row)) - 1);
+}
+
+static void settingsFlexPanelLayout(lv_obj_t *panel)
+{
+    if (!panel)
+        return;
+
+    settingsFlexLayoutInProgress = true;
+    lv_obj_set_style_layout(panel, LV_LAYOUT_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_update_layout(panel);
+
+    std::vector<SettingsFlexChild> children;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i) {
+        lv_obj_t *child = lv_obj_get_child(panel, i);
+        if (!lv_obj_has_flag(child, LV_OBJ_FLAG_USER_1))
+            children.push_back({child, lv_obj_get_x(child), lv_obj_get_y(child)});
+    }
+    std::stable_sort(children.begin(), children.end(), [](const auto &left, const auto &right) {
+        return left.y == right.y ? left.x < right.x : left.y < right.y;
+    });
+
+    for (size_t first = 0; first < children.size();) {
+        size_t last = first + 1;
+        while (last < children.size() && children[last].y - children[first].y <= 7)
+            ++last;
+
+        bool isFooter = false;
+        for (size_t i = first; i < last; ++i)
+            isFooter |= countSettingsFlexButtons(children[i].object) == 2;
+        const lv_coord_t order = isFooter ? 30000 : children[first].y;
+
+        lv_obj_t *row = lv_obj_create(panel);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_USER_1 | LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE |
+                                  LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_set_user_data(row, reinterpret_cast<void *>(static_cast<intptr_t>(order) + 1));
+        lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_layout(row, LV_LAYOUT_FLEX, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_flex_flow(row, LV_FLEX_FLOW_ROW, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_flex_align(row, last - first > 1 ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_column(row, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_bg_opa(row, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_border_width(row, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+        for (size_t i = first; i < last; ++i) {
+            lv_obj_set_y(children[i].object, 0);
+            lv_obj_set_parent(children[i].object, row);
+            lv_obj_move_to_index(children[i].object, static_cast<int32_t>(i - first));
+        }
+        first = last;
+    }
+
+    std::vector<lv_obj_t *> rows;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i) {
+        lv_obj_t *child = lv_obj_get_child(panel, i);
+        if (lv_obj_has_flag(child, LV_OBJ_FLAG_USER_1))
+            rows.push_back(child);
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](lv_obj_t *left, lv_obj_t *right) {
+        return settingsFlexRowOrder(left) < settingsFlexRowOrder(right);
+    });
+    for (size_t i = 0; i < rows.size(); ++i)
+        lv_obj_move_to_index(rows[i], static_cast<int32_t>(i));
+
+    const lv_coord_t width = lv_obj_get_width(panel);
+    lv_obj_set_size(panel, width, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(panel, LV_PCT(92), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_layout(panel, LV_LAYOUT_FLEX, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_flex_flow(panel, LV_FLEX_FLOW_COLUMN, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_top(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_bottom(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_left(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_right(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_row(panel, 5, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(panel, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(panel, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_update_layout(panel);
+    lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
+    settingsFlexLayoutInProgress = false;
+}
+
+static void settingsFlexPanelChildCreatedAsync(void *userData)
+{
+    auto *panel = static_cast<lv_obj_t *>(userData);
+    if (!panel)
+        return;
+    lv_obj_remove_flag(panel, LV_OBJ_FLAG_USER_2);
+    settingsFlexPanelLayout(panel);
+}
+
+static void settingsFlexPanelChildCreated(lv_event_t *event)
+{
+    lv_obj_t *child = static_cast<lv_obj_t *>(lv_event_get_param(event));
+    if (child)
+        lv_obj_tree_walk(child, applySettingsControlStyle, nullptr);
+
+    lv_obj_t *panel = lv_event_get_target_obj(event);
+    if (!panel || settingsFlexLayoutInProgress || lv_obj_has_flag(panel, LV_OBJ_FLAG_USER_2))
+        return;
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_USER_2);
+    lv_async_call(settingsFlexPanelChildCreatedAsync, panel);
+}
+
 static uint8_t originalKeyboardBacklightBrightness = 0;
 
 static void updateKeyboardBacklightControls(uint8_t brightness)
@@ -339,11 +523,9 @@ static lv_obj_tree_walk_res_t pagerCompactSettingsControls(lv_obj_t *obj, void *
 {
     if (!obj)
         return LV_OBJ_TREE_WALK_NEXT;
-    if (lv_obj_check_type(obj, &lv_button_class))
-        lv_obj_set_height(obj, 20);
-    else if (lv_obj_check_type(obj, &lv_dropdown_class))
-        lv_obj_set_height(obj, 24);
-    else {
+
+    applySettingsControlStyle(obj, nullptr);
+    if (!lv_obj_check_type(obj, &lv_button_class) && !lv_obj_check_type(obj, &lv_dropdown_class)) {
         uint32_t buttonCount = 0;
         for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
             buttonCount += lv_obj_check_type(lv_obj_get_child(obj, i), &lv_button_class);
@@ -422,12 +604,9 @@ static void pagerCreateTiltReturnSwitch()
     if (!panel || !objects.screen_timeout_slider || pagerTiltReturnSwitch)
         return;
 
-    lv_obj_set_height(panel, 140);
     lv_obj_set_size(objects.obj12, 160, 40);
     lv_obj_align(objects.obj12, LV_ALIGN_BOTTOM_MID, 0, -6);
     lv_obj_set_height(lv_obj_get_parent(objects.obj12__ok_button_w), 40);
-    lv_obj_set_height(objects.obj12__ok_button_w, 28);
-    lv_obj_set_height(objects.obj12__cancel_button_w, 28);
 
     auto *label = lv_label_create(panel);
     lv_label_set_text(label, _("Tilt to wake"));
@@ -435,7 +614,7 @@ static void pagerCreateTiltReturnSwitch()
     lv_obj_align(label, LV_ALIGN_TOP_LEFT, 8, 46);
 
     pagerTiltReturnSwitch = lv_switch_create(panel);
-    lv_obj_set_size(pagerTiltReturnSwitch, 50, 25);
+    lv_obj_set_size(pagerTiltReturnSwitch, 50, 22);
     lv_obj_align(pagerTiltReturnSwitch, LV_ALIGN_TOP_RIGHT, -8, 42);
     lv_obj_set_style_bg_color(pagerTiltReturnSwitch, lv_color_hex(0xb4b4b4), LV_PART_MAIN);
     lv_obj_set_style_border_width(pagerTiltReturnSwitch, 2, LV_PART_MAIN);
@@ -1442,8 +1621,6 @@ void TFTView_320x240::init_screens(void)
 #endif
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
     constexpr lv_coord_t settingsPanelWidth = 280;
-    lv_obj_set_height(objects.settings_timezone, 130);
-    lv_obj_set_pos(objects.settings_timezone, 0, LV_PCT(20));
     lv_obj_t *settingsPanels[] = {
         objects.settings_reboot_panel,      objects.settings_username_panel,    objects.settings_channel_panel,
         objects.settings_region_panel,      objects.settings_modem_preset_panel, objects.settings_device_role_panel,
@@ -1489,6 +1666,25 @@ void TFTView_320x240::init_screens(void)
     lv_obj_add_event_cb(objects.message_input_area, pagerChatKey, LV_EVENT_KEY, nullptr);
     pagerEnableChatScrollOnFocus();
 #endif
+    lv_obj_t *settingsFlexPanels[] = {
+        objects.settings_reboot_panel, objects.settings_username_panel, objects.settings_region_panel,
+        objects.settings_modem_preset_panel, objects.settings_device_role_panel, objects.settings_wifi_panel,
+        objects.settings_brightness_panel, objects.settings_theme_panel, objects.settings_screen_timeout_panel,
+        objects.settings_screen_lock_panel, objects.settings_input_control_panel, objects.settings_alert_buzzer_panel,
+        objects.settings_language_panel, objects.settings_timezone, objects.settings_backup_restore_panel,
+        objects.settings_reset_panel, objects.settings_modify_channel_panel,
+    };
+    for (lv_obj_t *panel : settingsFlexPanels) {
+        settingsFlexPanelLayout(panel);
+        lv_obj_tree_walk(panel, applySettingsControlStyle, nullptr);
+        lv_obj_add_event_cb(panel, settingsFlexPanelChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
+    }
+    for (lv_obj_t *panel : {objects.settings_channel_panel, objects.settings_about_panel}) {
+        lv_obj_set_height(panel, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_height(panel, LV_PCT(92), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_tree_walk(panel, applySettingsControlStyle, nullptr);
+    }
 
     // load main screen
     lv_screen_load_anim(objects.main_screen, LV_SCR_LOAD_ANIM_NONE, 300, 0, false);
@@ -2105,6 +2301,7 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_set_width(objects.settings_modify_channel_psk_textarea, LV_PCT(82));
     lv_obj_set_width(objects.setup_user_long_textarea, LV_PCT(80));
 #endif
+#if defined(T_LORA_PAGER)
     for (lv_obj_t *textarea : {objects.settings_user_short_textarea, objects.settings_user_long_textarea,
                                  objects.settings_wifi_ssid_textarea, objects.settings_wifi_password_textarea,
                                  objects.settings_screen_lock_password_textarea,
@@ -2114,16 +2311,19 @@ void TFTView_320x240::apply_hotfix(void)
         lv_obj_set_style_pad_top(textarea, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_pad_bottom(textarea, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
     }
+#endif
     for (lv_obj_t *dropdown : {objects.settings_region_dropdown, objects.settings_modem_preset_dropdown,
                                   objects.settings_device_role_dropdown, objects.settings_theme_dropdown,
                                   objects.settings_mouse_input_dropdown, objects.settings_keyboard_input_dropdown,
                                   objects.settings_ringtone_dropdown, objects.settings_language_dropdown,
                                   objects.settings_tzzone, objects.settings_tzcity,
                                   objects.settings_backup_restore_dropdown, objects.settings_reset_dropdown}) {
-        lv_obj_set_height(dropdown, 25);
-        lv_obj_set_style_pad_top(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_style_pad_bottom(dropdown, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+#if defined(T_LORA_PAGER)
+        lv_obj_set_height(dropdown, 22);
+        lv_obj_set_style_pad_top(dropdown, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_bottom(dropdown, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_text_line_space(dropdown, -2, LV_PART_MAIN | LV_STATE_DEFAULT);
+#endif
         lv_obj_add_event_cb(dropdown, compactSettingsDropdownList, LV_EVENT_READY, nullptr);
     }
     for (lv_obj_t *panel : {objects.settings_username_panel, objects.settings_wifi_panel,
@@ -4527,8 +4727,6 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
             }
             originalKeyboardBacklightBrightness = THIS->displaydriver->getKeyboardBacklightBrightness();
             updateKeyboardBacklightControls(originalKeyboardBacklightBrightness);
-            lv_obj_set_y(objects.settings_brightness_panel, LV_PCT(15));
-            lv_obj_set_height(objects.settings_brightness_panel, 170);
         }
         lv_obj_align(objects.obj10, LV_ALIGN_BOTTOM_MID, 0, -4);
         lv_obj_remove_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
@@ -4668,7 +4866,11 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
 
             alertVibrationSwitch = lv_switch_create(objects.settings_alert_buzzer_panel);
             lv_obj_set_pos(alertVibrationSwitch, 155, 60);
+#if defined(T_LORA_PAGER)
+            lv_obj_set_size(alertVibrationSwitch, 50, 22);
+#else
             lv_obj_set_size(alertVibrationSwitch, 50, 25);
+#endif
             lv_obj_add_flag(alertVibrationSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
             lv_obj_set_style_bg_color(alertVibrationSwitch, lv_color_hex(0xb4b4b4), LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_border_width(alertVibrationSwitch, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -4681,12 +4883,6 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
             lv_obj_add_state(alertVibrationSwitch, LV_STATE_CHECKED);
         else
             lv_obj_remove_state(alertVibrationSwitch, LV_STATE_CHECKED);
-#endif
-        lv_obj_set_y(objects.settings_alert_buzzer_panel, LV_PCT(4));
-#if defined(USE_I2S_BUZZER)
-        lv_obj_set_height(objects.settings_alert_buzzer_panel, 205);
-#else
-        lv_obj_set_height(objects.settings_alert_buzzer_panel, 160);
 #endif
         lv_obj_align(objects.obj15, LV_ALIGN_BOTTOM_MID, 0, -4);
         // populate dropdown
