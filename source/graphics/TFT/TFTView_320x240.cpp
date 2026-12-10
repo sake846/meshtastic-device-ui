@@ -173,6 +173,11 @@ static void applySettingsSliderStyle(lv_obj_t *slider)
 #if defined(T_LORA_PAGER)
     lv_obj_set_style_margin_top(slider, 3, track);
     lv_obj_set_style_margin_bottom(slider, 3, track);
+    for (lv_style_selector_t state : {LV_STATE_FOCUSED, LV_STATE_FOCUS_KEY, LV_STATE_EDITED}) {
+        lv_obj_set_style_outline_width(slider, 0, track | state);
+        lv_obj_set_style_border_width(slider, 2, knob | state);
+        lv_obj_set_style_border_color(slider, lv_color_hex(state == LV_STATE_EDITED ? 0xffffff : 0xaafbff), knob | state);
+    }
 #endif
 }
 
@@ -336,6 +341,10 @@ static void settingsFlexPanelLayout(lv_obj_t *panel)
     std::vector<SettingsFlexChild> children;
     for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i) {
         lv_obj_t *child = lv_obj_get_child(panel, i);
+#if defined(T_LORA_PAGER)
+        if (panel == objects.settings_timezone && lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN))
+            continue;
+#endif
         if (!lv_obj_has_flag(child, LV_OBJ_FLAG_USER_1))
             children.push_back({child, lv_obj_get_x(child), lv_obj_get_y(child)});
     }
@@ -394,11 +403,17 @@ static void settingsFlexPanelLayout(lv_obj_t *panel)
     lv_obj_set_style_layout(panel, LV_LAYOUT_FLEX, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_flex_flow(panel, LV_FLEX_FLOW_COLUMN, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+#if defined(T_LORA_PAGER)
+    lv_obj_set_style_pad_top(panel, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(panel, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(panel, 4, LV_PART_MAIN);
+#else
     lv_obj_set_style_pad_top(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_pad_bottom(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_row(panel, 5, LV_PART_MAIN | LV_STATE_DEFAULT);
+#endif
     lv_obj_set_style_pad_left(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_pad_right(panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_pad_row(panel, 5, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_add_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(panel, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(panel, LV_SCROLLBAR_MODE_AUTO);
@@ -544,24 +559,19 @@ static lv_obj_tree_walk_res_t pagerCompactSettingsControls(lv_obj_t *obj, void *
         uint32_t buttonCount = 0;
         for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
             buttonCount += lv_obj_check_type(lv_obj_get_child(obj, i), &lv_button_class);
-        if (buttonCount == 2 && lv_obj_get_height(obj) == 50)
-            lv_obj_set_height(obj, 36);
-
         lv_obj_t *parent = lv_obj_get_parent(obj);
+        if (buttonCount == 2 && lv_obj_get_style_height(obj, LV_PART_MAIN) == 50 && parent &&
+            lv_obj_get_style_height(parent, LV_PART_MAIN) == 50) {
+            lv_obj_set_height(parent, 26);
+            lv_obj_set_height(obj, 26);
+            lv_obj_align(obj, LV_ALIGN_TOP_MID, 0, 0);
+            lv_obj_set_style_pad_top(obj, 0, LV_PART_MAIN);
+            lv_obj_set_style_pad_bottom(obj, 0, LV_PART_MAIN);
+            lv_obj_set_style_pad_column(obj, 6, LV_PART_MAIN);
+            lv_obj_set_flex_align(obj, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        }
         if (lv_obj_check_type(obj, &lv_label_class) && parent && lv_obj_check_type(parent, &lv_button_class))
             lv_obj_align(obj, LV_ALIGN_CENTER, 0, 0);
-        if (lv_obj_check_type(obj, &lv_slider_class)) {
-            const lv_style_selector_t focusSelectors[] = {
-                (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
-                (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
-                (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY |
-                    (lv_style_selector_t)LV_STATE_FOCUSED};
-            for (lv_style_selector_t selector : focusSelectors) {
-                lv_obj_set_style_outline_width(obj, 0, selector);
-                lv_obj_set_style_border_width(obj, 2, selector);
-                lv_obj_set_style_border_color(obj, lv_color_hex(0xaafbff), selector);
-            }
-        }
         lv_obj_add_event_cb(obj, pagerSettingsChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
     }
     return LV_OBJ_TREE_WALK_NEXT;
@@ -580,21 +590,24 @@ static void pagerApplySettingsLayout()
     lv_obj_set_height(ui_SettingsTabView, LV_PCT(100));
     lv_tabview_set_tab_bar_size(ui_SettingsTabView, 22);
 
-    lv_obj_set_flex_align(objects.tab_page_basic_settings, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_top(objects.tab_page_basic_settings, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(objects.tab_page_basic_settings, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(objects.tab_page_basic_settings, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(objects.tab_page_basic_settings, 1, LV_PART_MAIN);
-    lv_obj_tree_walk(objects.tab_page_basic_settings, pagerRestoreMenuItemHeight, nullptr);
-    lv_obj_tree_walk(objects.tab_page_tools, pagerRestoreMenuItemHeight, nullptr);
-
-    lv_obj_t *advancedSettingsPages[] = {ui_TabPageGeneral, ui_TabPageRadio, ui_TabPageModules};
-    for (lv_obj_t *page : advancedSettingsPages) {
+    for (lv_obj_t *page :
+         {objects.tab_page_basic_settings, objects.tab_page_tools, ui_TabPageGeneral, ui_TabPageRadio, ui_TabPageModules}) {
         lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
-        lv_obj_set_style_pad_row(page, 1, LV_PART_MAIN);
+        lv_obj_set_style_pad_top(page, 4, LV_PART_MAIN);
+        lv_obj_set_style_pad_bottom(page, 4, LV_PART_MAIN);
+        lv_obj_set_style_pad_left(page, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_right(page, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(page, 2, LV_PART_MAIN);
         lv_obj_tree_walk(page, pagerRestoreMenuItemHeight, nullptr);
     }
+
+    for (lv_obj_t *panel : {objects.settings_channel_panel, objects.settings_about_panel}) {
+        lv_obj_set_style_pad_top(panel, 6, LV_PART_MAIN);
+        lv_obj_set_style_pad_bottom(panel, 6, LV_PART_MAIN);
+    }
+    lv_obj_set_style_pad_row(objects.settings_channel_panel, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(objects.settings_channel_panel, 5, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(objects.settings_about_panel, 8, LV_PART_MAIN);
 
     lv_obj_t *settingsPanels[] = {
         objects.settings_reboot_panel,      objects.settings_username_panel,    objects.settings_channel_panel,
@@ -618,10 +631,6 @@ static void pagerCreateTiltReturnSwitch()
     lv_obj_t *panel = objects.settings_screen_timeout_panel;
     if (!panel || !objects.screen_timeout_slider || pagerTiltReturnSwitch)
         return;
-
-    lv_obj_set_size(objects.obj12, 160, 40);
-    lv_obj_align(objects.obj12, LV_ALIGN_BOTTOM_MID, 0, -6);
-    lv_obj_set_height(lv_obj_get_parent(objects.obj12__ok_button_w), 40);
 
     auto *label = lv_label_create(panel);
     lv_label_set_text(label, _("Tilt to wake"));
@@ -4722,15 +4731,7 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
                 lv_obj_set_size(keyboardBacklightSlider, LV_PCT(80), 10);
                 lv_slider_set_range(keyboardBacklightSlider, 0, 10);
                 lv_obj_add_flag(keyboardBacklightSlider, LV_OBJ_FLAG_EVENT_BUBBLE);
-                lv_obj_set_style_bg_color(keyboardBacklightSlider, lv_color_hex(0x67ea94), LV_PART_KNOB | LV_STATE_DEFAULT);
-                lv_obj_set_style_bg_color(keyboardBacklightSlider, lv_color_hex(0x436c70), LV_PART_INDICATOR | LV_STATE_DEFAULT);
-                lv_obj_set_style_bg_grad_dir(keyboardBacklightSlider, LV_GRAD_DIR_HOR, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-                lv_obj_set_style_bg_grad_color(keyboardBacklightSlider, lv_color_hex(0xa8cacd), LV_PART_INDICATOR | LV_STATE_DEFAULT);
-                lv_obj_set_style_border_color(keyboardBacklightSlider, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_DEFAULT);
-                lv_obj_set_style_border_width(keyboardBacklightSlider, 1, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-                lv_obj_set_style_bg_color(keyboardBacklightSlider, lv_color_hex(0x436c70), LV_PART_MAIN | LV_STATE_DEFAULT);
-                lv_obj_set_style_border_color(keyboardBacklightSlider, lv_color_hex(0x67ea94), LV_PART_MAIN | LV_STATE_DEFAULT);
-                lv_obj_set_style_border_width(keyboardBacklightSlider, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+                applySettingsSliderStyle(keyboardBacklightSlider);
                 lv_obj_add_event_cb(
                     keyboardBacklightSlider,
                     [](lv_event_t *event) {
@@ -4933,18 +4934,7 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
             alertVolumeSlider = lv_slider_create(objects.settings_alert_buzzer_panel);
             lv_obj_set_size(alertVolumeSlider, LV_PCT(80), 10);
             lv_slider_set_range(alertVolumeSlider, 0, 100);
-            lv_obj_set_style_bg_image_src(alertVolumeSlider, &img_knob_logo_image, LV_PART_KNOB | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_color(alertVolumeSlider, lv_color_hex(0x67ea94), LV_PART_KNOB | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_image_recolor(alertVolumeSlider, lv_color_hex(0x000000), LV_PART_KNOB | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_image_recolor_opa(alertVolumeSlider, 255, LV_PART_KNOB | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_color(alertVolumeSlider, lv_color_hex(0x436c70), LV_PART_INDICATOR | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_grad_dir(alertVolumeSlider, LV_GRAD_DIR_HOR, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_grad_color(alertVolumeSlider, lv_color_hex(0xa8cacd), LV_PART_INDICATOR | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_color(alertVolumeSlider, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_width(alertVolumeSlider, 1, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-            lv_obj_set_style_bg_color(alertVolumeSlider, lv_color_hex(0x436c70), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_color(alertVolumeSlider, lv_color_hex(0x67ea94), LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_width(alertVolumeSlider, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+            applySettingsSliderStyle(alertVolumeSlider);
             lv_obj_add_event_cb(
                 alertVolumeSlider,
                 [](lv_event_t *event) {
