@@ -113,6 +113,7 @@ static void centerSettingsDescription(lv_obj_t *label)
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
 }
 
+#if !defined(T_DECK)
 static void centerSettingsControlText(lv_obj_t *control)
 {
     lv_obj_set_style_text_align(control, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -132,6 +133,7 @@ static void centerSettingsControlText(lv_obj_t *control)
         }
     }
 }
+#endif
 
 static void compactSettingsDropdownList(lv_event_t *event)
 {
@@ -197,6 +199,7 @@ static lv_obj_tree_walk_res_t applySettingsControlStyle(lv_obj_t *obj, void *)
     return LV_OBJ_TREE_WALK_NEXT;
 }
 
+#if !defined(T_DECK)
 static void centerSettingsPanelDescriptions(lv_obj_t *panel)
 {
     if (!panel)
@@ -297,7 +300,9 @@ static void normalizeSettingsTwoRowForm(lv_obj_t *panel)
             lv_obj_set_y(child, 75);
     }
 }
+#endif
 
+#if !defined(T_DECK)
 struct SettingsFlexChild {
     lv_obj_t *object;
     lv_coord_t x;
@@ -423,6 +428,16 @@ static void settingsFlexPanelChildCreated(lv_event_t *event)
     lv_obj_add_flag(panel, LV_OBJ_FLAG_USER_2);
     lv_async_call(settingsFlexPanelChildCreatedAsync, panel);
 }
+#endif
+
+#if defined(T_DECK)
+static void settingsPanelChildCreated(lv_event_t *event)
+{
+    lv_obj_t *child = static_cast<lv_obj_t *>(lv_event_get_param(event));
+    if (child)
+        lv_obj_tree_walk(child, applySettingsControlStyle, nullptr);
+}
+#endif
 
 static uint8_t originalKeyboardBacklightBrightness = 0;
 
@@ -1620,6 +1635,7 @@ void TFTView_320x240::init_screens(void)
     lv_slider_set_range(objects.screen_timeout_slider, 0, 90);
 #endif
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
+#if !defined(T_DECK)
     constexpr lv_coord_t settingsPanelWidth = 280;
     lv_obj_t *settingsPanels[] = {
         objects.settings_reboot_panel,      objects.settings_username_panel,    objects.settings_channel_panel,
@@ -1633,6 +1649,7 @@ void TFTView_320x240::init_screens(void)
         lv_obj_set_width(panel, settingsPanelWidth);
         lv_obj_set_x(panel, 0);
     }
+#endif
     lv_label_set_text(lv_obj_get_child(objects.settings_timezone, 0), _("Timezone"));
     lv_obj_add_flag(lv_obj_get_child(objects.settings_timezone, 2), LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(objects.settings_tzcity, LV_OBJ_FLAG_HIDDEN);
@@ -1675,14 +1692,20 @@ void TFTView_320x240::init_screens(void)
         objects.settings_reset_panel, objects.settings_modify_channel_panel,
     };
     for (lv_obj_t *panel : settingsFlexPanels) {
+#if defined(T_DECK)
+        lv_obj_add_event_cb(panel, settingsPanelChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
+#else
         settingsFlexPanelLayout(panel);
-        lv_obj_tree_walk(panel, applySettingsControlStyle, nullptr);
         lv_obj_add_event_cb(panel, settingsFlexPanelChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
+#endif
+        lv_obj_tree_walk(panel, applySettingsControlStyle, nullptr);
     }
     for (lv_obj_t *panel : {objects.settings_channel_panel, objects.settings_about_panel}) {
+#if !defined(T_DECK)
         lv_obj_set_height(panel, LV_SIZE_CONTENT);
         lv_obj_set_style_max_height(panel, LV_PCT(92), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
+#endif
         lv_obj_tree_walk(panel, applySettingsControlStyle, nullptr);
     }
 
@@ -2326,6 +2349,7 @@ void TFTView_320x240::apply_hotfix(void)
 #endif
         lv_obj_add_event_cb(dropdown, compactSettingsDropdownList, LV_EVENT_READY, nullptr);
     }
+#if !defined(T_DECK)
     for (lv_obj_t *panel : {objects.settings_username_panel, objects.settings_wifi_panel,
                             objects.settings_modify_channel_panel})
         normalizeSettingsTwoRowForm(panel);
@@ -2349,6 +2373,7 @@ void TFTView_320x240::apply_hotfix(void)
                             objects.settings_reset_panel, objects.settings_modify_channel_panel,
                             objects.settings_about_panel})
         centerSettingsPanelDescriptions(panel);
+#endif
 
     // lv_imagebutton widgets are not group-default in LVGL, so add map controls explicitly.
     if (lv_group_t *group = lv_group_get_default()) {
