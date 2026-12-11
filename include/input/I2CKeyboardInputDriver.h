@@ -3,6 +3,7 @@
 #include "Arduino.h"
 #include "Wire.h"
 #include "input/InputDriver.h"
+#include <functional>
 #include <list>
 #include <memory>
 #include <queue>
@@ -55,6 +56,9 @@ class TCA8418KeyboardInputDriver : public I2CKeyboardInputDriver
 class TLoraPagerKeyboardInputDriver : public TCA8418KeyboardInputDriver
 {
   public:
+    using BacklightToggleCallback = std::function<void()>;
+    static void setBacklightToggleCallback(BacklightToggleCallback callback);
+
     TLoraPagerKeyboardInputDriver(uint8_t address);
     void init(void) override;
     void readKeyboard(uint8_t address, lv_indev_t *indev, lv_indev_data_t *data) override;

@@ -136,6 +136,7 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
         eChannel,
         eWifi,
         eLanguage,
+        eTimezone,
         eScreenTimeout,
         eScreenLock,
         eScreenBrightness,
@@ -389,6 +390,7 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
     void hideChat(lv_obj_t *container);
     bool isDefaultPanelGroupActive(void) const;
     void evacuateChatFocus(lv_obj_t *target, bool suppressFocusEffects);
+    void placeMessageInputAfterChat(lv_obj_t *container);
     void shiftChat(lv_obj_t *container, bool older);
     static void ui_event_chat_history(lv_event_t *event);
     void showLoRaFrequency(const meshtastic_Config_LoRaConfig &cfg);
@@ -467,6 +469,7 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
     static void ui_event_preset_button(lv_event_t *e);
     static void ui_event_wifi_button(lv_event_t *e);
     static void ui_event_language_button(lv_event_t *e);
+    static void ui_event_timezone_button(lv_event_t *e);
     static void ui_event_channel_button(lv_event_t *e);
     static void ui_event_brightness_button(lv_event_t *e);
     static void ui_event_theme_button(lv_event_t *e);

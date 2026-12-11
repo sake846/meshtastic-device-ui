@@ -41,6 +41,35 @@ class DisplayDriver
     virtual uint8_t getBrightness() { return 255; }
     virtual void setBrightness(uint8_t timeout) {}
 
+    using KeyboardBacklightGetCallback = uint8_t (*)();
+    using KeyboardBacklightSetCallback = void (*)(uint8_t);
+    using KeyboardBacklightStoreCallback = void (*)();
+    void setKeyboardBacklightCallbacks(KeyboardBacklightGetCallback get, KeyboardBacklightSetCallback set,
+                                       KeyboardBacklightStoreCallback store = nullptr)
+    {
+        keyboardBacklightGet = get;
+        keyboardBacklightSet = set;
+        keyboardBacklightStore = store;
+    }
+    bool hasKeyboardBacklightControl() const { return keyboardBacklightGet && keyboardBacklightSet; }
+    uint8_t getKeyboardBacklightBrightness() const { return keyboardBacklightGet ? keyboardBacklightGet() : 0; }
+    bool isKeyboardBacklightEnabled() const { return getKeyboardBacklightBrightness() > 0; }
+    void setKeyboardBacklightBrightness(uint8_t brightness)
+    {
+        if (keyboardBacklightSet)
+            keyboardBacklightSet(brightness);
+    }
+    void storeKeyboardBacklightBrightness()
+    {
+        if (keyboardBacklightStore)
+            keyboardBacklightStore();
+    }
+    void setKeyboardBacklightEnabled(bool enabled)
+    {
+        if (keyboardBacklightSet)
+            keyboardBacklightSet(enabled ? (getKeyboardBacklightBrightness() ? getKeyboardBacklightBrightness() : 50) : 0);
+    }
+
     virtual uint16_t getScreenTimeout() { return 0; }
     virtual void setScreenTimeout(uint16_t timeout) {}
 
@@ -72,4 +101,7 @@ class DisplayDriver
     std::atomic<bool> toggleRequested{false};
     static void displayToggleCb(void *displayDriver);
     FlushCallback flushCB;
+    KeyboardBacklightGetCallback keyboardBacklightGet = nullptr;
+    KeyboardBacklightSetCallback keyboardBacklightSet = nullptr;
+    KeyboardBacklightStoreCallback keyboardBacklightStore = nullptr;
 };
