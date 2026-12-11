@@ -363,9 +363,12 @@ static void settingsFlexPanelLayout(lv_obj_t *panel)
         const lv_coord_t order = isFooter ? 30000 : children[first].y;
 
         lv_obj_t *row = lv_obj_create(panel);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_USER_1 | LV_OBJ_FLAG_EVENT_BUBBLE);
-        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE |
-                                  LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_add_flag(
+            row, lv_obj_flag_t(LV_OBJ_FLAG_USER_1 | LV_OBJ_FLAG_EVENT_BUBBLE));
+        lv_obj_remove_flag(row, lv_obj_flag_t(LV_OBJ_FLAG_SCROLLABLE |
+                                              LV_OBJ_FLAG_CLICKABLE |
+                                              LV_OBJ_FLAG_CLICK_FOCUSABLE |
+                                              LV_OBJ_FLAG_GESTURE_BUBBLE));
         lv_obj_set_user_data(row, reinterpret_cast<void *>(static_cast<intptr_t>(order) + 1));
         lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
         lv_obj_set_style_layout(row, LV_LAYOUT_FLEX, LV_PART_MAIN | LV_STATE_DEFAULT);
