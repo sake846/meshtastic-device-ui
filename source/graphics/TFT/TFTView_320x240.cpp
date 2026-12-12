@@ -102,6 +102,7 @@ static void sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t
 #endif
 static lv_obj_t *keyboardBacklightLabel = nullptr;
 static lv_obj_t *keyboardBacklightSlider = nullptr;
+#if !defined(T_DECK)
 static void centerSettingsDescription(lv_obj_t *label)
 {
     if (!label)
@@ -113,7 +114,6 @@ static void centerSettingsDescription(lv_obj_t *label)
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
 }
 
-#if !defined(T_DECK)
 static void centerSettingsControlText(lv_obj_t *control)
 {
     lv_obj_set_style_text_align(control, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -135,6 +135,7 @@ static void centerSettingsControlText(lv_obj_t *control)
 }
 #endif
 
+#if !defined(T_DECK)
 static void compactSettingsDropdownList(lv_event_t *event)
 {
     lv_obj_t *dropdown = lv_event_get_target_obj(event);
@@ -151,6 +152,8 @@ static void compactSettingsDropdownList(lv_event_t *event)
 #endif
     }
 }
+
+#endif
 
 static void applySettingsSliderStyle(lv_obj_t *slider)
 {
@@ -181,6 +184,7 @@ static void applySettingsSliderStyle(lv_obj_t *slider)
 #endif
 }
 
+#if !defined(T_DECK)
 static lv_obj_tree_walk_res_t applySettingsControlStyle(lv_obj_t *obj, void *)
 {
     if (!obj)
@@ -204,7 +208,6 @@ static lv_obj_tree_walk_res_t applySettingsControlStyle(lv_obj_t *obj, void *)
     return LV_OBJ_TREE_WALK_NEXT;
 }
 
-#if !defined(T_DECK)
 static void centerSettingsPanelDescriptions(lv_obj_t *panel)
 {
     if (!panel)
@@ -445,15 +448,6 @@ static void settingsFlexPanelChildCreated(lv_event_t *event)
         return;
     lv_obj_add_flag(panel, LV_OBJ_FLAG_USER_2);
     lv_async_call(settingsFlexPanelChildCreatedAsync, panel);
-}
-#endif
-
-#if defined(T_DECK)
-static void settingsPanelChildCreated(lv_event_t *event)
-{
-    lv_obj_t *child = static_cast<lv_obj_t *>(lv_event_get_param(event));
-    if (child)
-        lv_obj_tree_walk(child, applySettingsControlStyle, nullptr);
 }
 #endif
 
@@ -1695,6 +1689,7 @@ void TFTView_320x240::init_screens(void)
     lv_obj_add_event_cb(objects.message_input_area, pagerChatKey, LV_EVENT_KEY, nullptr);
     pagerEnableChatScrollOnFocus();
 #endif
+#if !defined(T_DECK)
     lv_obj_t *settingsFlexPanels[] = {
         objects.settings_reboot_panel, objects.settings_username_panel, objects.settings_region_panel,
         objects.settings_modem_preset_panel, objects.settings_device_role_panel, objects.settings_wifi_panel,
@@ -1704,22 +1699,17 @@ void TFTView_320x240::init_screens(void)
         objects.settings_reset_panel, objects.settings_modify_channel_panel,
     };
     for (lv_obj_t *panel : settingsFlexPanels) {
-#if defined(T_DECK)
-        lv_obj_add_event_cb(panel, settingsPanelChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
-#else
         settingsFlexPanelLayout(panel);
         lv_obj_add_event_cb(panel, settingsFlexPanelChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
-#endif
         lv_obj_tree_walk(panel, applySettingsControlStyle, nullptr);
     }
     for (lv_obj_t *panel : {objects.settings_channel_panel, objects.settings_about_panel}) {
-#if !defined(T_DECK)
         lv_obj_set_height(panel, LV_SIZE_CONTENT);
         lv_obj_set_style_max_height(panel, LV_PCT(92), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
-#endif
         lv_obj_tree_walk(panel, applySettingsControlStyle, nullptr);
     }
+#endif
 
     // load main screen
     lv_screen_load_anim(objects.main_screen, LV_SCR_LOAD_ANIM_NONE, 300, 0, false);
@@ -2347,6 +2337,7 @@ void TFTView_320x240::apply_hotfix(void)
         lv_obj_set_style_pad_bottom(textarea, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
     }
 #endif
+#if !defined(T_DECK)
     for (lv_obj_t *dropdown : {objects.settings_region_dropdown, objects.settings_modem_preset_dropdown,
                                   objects.settings_device_role_dropdown, objects.settings_theme_dropdown,
                                   objects.settings_mouse_input_dropdown, objects.settings_keyboard_input_dropdown,
@@ -2361,7 +2352,6 @@ void TFTView_320x240::apply_hotfix(void)
 #endif
         lv_obj_add_event_cb(dropdown, compactSettingsDropdownList, LV_EVENT_READY, nullptr);
     }
-#if !defined(T_DECK)
     for (lv_obj_t *panel : {objects.settings_username_panel, objects.settings_wifi_panel,
                             objects.settings_modify_channel_panel})
         normalizeSettingsTwoRowForm(panel);
@@ -4715,12 +4705,14 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
         uint32_t brightness = round(THIS->db.uiConfig.screen_brightness * 100.0 / 255.0);
         lv_snprintf(buf, sizeof(buf), _("Brightness: %d%%"), brightness);
         lv_label_set_text(objects.settings_brightness_label, buf);
+        lv_slider_set_value(objects.brightness_slider, brightness, LV_ANIM_OFF);
+#if !defined(T_DECK)
         lv_obj_set_width(objects.settings_brightness_label, LV_PCT(100));
         lv_obj_align(objects.settings_brightness_label, LV_ALIGN_TOP_MID, 0, 0);
         lv_obj_set_style_text_align(objects.settings_brightness_label, LV_TEXT_ALIGN_CENTER,
                                     LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_slider_set_value(objects.brightness_slider, brightness, LV_ANIM_OFF);
         lv_obj_set_y(objects.brightness_slider, 30);
+#endif
         if (THIS->displaydriver->hasKeyboardBacklightControl()) {
             if (!keyboardBacklightSlider) {
                 keyboardBacklightLabel = lv_label_create(objects.settings_brightness_panel);
@@ -4757,7 +4749,9 @@ void TFTView_320x240::ui_event_brightness_button(lv_event_t *e)
             originalKeyboardBacklightBrightness = THIS->displaydriver->getKeyboardBacklightBrightness();
             updateKeyboardBacklightControls(originalKeyboardBacklightBrightness);
         }
+#if !defined(T_DECK)
         lv_obj_align(objects.obj10, LV_ALIGN_BOTTOM_MID, 0, -4);
+#endif
         lv_obj_remove_flag(objects.settings_brightness_panel, LV_OBJ_FLAG_HIDDEN);
         lv_group_focus_obj(objects.brightness_slider);
         THIS->disablePanel(objects.controller_panel);
@@ -4913,7 +4907,9 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
         else
             lv_obj_remove_state(alertVibrationSwitch, LV_STATE_CHECKED);
 #endif
+#if !defined(T_DECK)
         lv_obj_align(objects.obj15, LV_ALIGN_BOTTOM_MID, 0, -4);
+#endif
         // populate dropdown
         if (lv_dropdown_get_option_count(objects.settings_ringtone_dropdown) <= 1) {
             for (int i = 2; i < numRingtones; i++) {
@@ -4931,6 +4927,11 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
         constexpr int alertVolumeSliderY = 95;
 #endif
         if (!alertVolumeSlider) {
+#if defined(T_DECK)
+            // Leave space for the volume controls above the original button row.
+            lv_obj_set_height(objects.settings_alert_buzzer_panel, alertVolumeSliderY + 90);
+            lv_obj_align(objects.settings_alert_buzzer_panel, LV_ALIGN_CENTER, LV_PCT(3), 0);
+#endif
             alertVolumeLabel = lv_label_create(objects.settings_alert_buzzer_panel);
             lv_obj_set_width(alertVolumeLabel, LV_PCT(100));
             lv_obj_set_style_text_align(alertVolumeLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
