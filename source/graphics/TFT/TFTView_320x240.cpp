@@ -102,7 +102,7 @@ static void sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t
 #endif
 static lv_obj_t *keyboardBacklightLabel = nullptr;
 static lv_obj_t *keyboardBacklightSlider = nullptr;
-#if !defined(T_DECK)
+#if !defined(T_DECK) && !defined(T_LORA_PAGER)
 static void centerSettingsDescription(lv_obj_t *label)
 {
     if (!label)
@@ -114,6 +114,9 @@ static void centerSettingsDescription(lv_obj_t *label)
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
 }
 
+#endif
+
+#if !defined(T_DECK)
 static void centerSettingsControlText(lv_obj_t *control)
 {
     lv_obj_set_style_text_align(control, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -208,6 +211,7 @@ static lv_obj_tree_walk_res_t applySettingsControlStyle(lv_obj_t *obj, void *)
     return LV_OBJ_TREE_WALK_NEXT;
 }
 
+#if !defined(T_LORA_PAGER)
 static void centerSettingsPanelDescriptions(lv_obj_t *panel)
 {
     if (!panel)
@@ -309,6 +313,7 @@ static void normalizeSettingsTwoRowForm(lv_obj_t *panel)
     }
 }
 #endif
+#endif
 
 #if !defined(T_DECK)
 struct SettingsFlexChild {
@@ -318,6 +323,7 @@ struct SettingsFlexChild {
 };
 
 static bool settingsFlexLayoutInProgress = false;
+static constexpr lv_coord_t settingsFooterOrder = 30000;
 
 static uint32_t countSettingsFlexButtons(lv_obj_t *object)
 {
@@ -338,18 +344,25 @@ static void settingsFlexPanelLayout(lv_obj_t *panel)
         return;
 
     settingsFlexLayoutInProgress = true;
+#if !defined(T_LORA_PAGER)
     lv_obj_set_style_layout(panel, LV_LAYOUT_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_update_layout(panel);
+#endif
 
     std::vector<SettingsFlexChild> children;
     for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i) {
         lv_obj_t *child = lv_obj_get_child(panel, i);
-#if defined(T_LORA_PAGER)
-        if (panel == objects.settings_timezone && lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN))
+        if (lv_obj_has_flag(child, LV_OBJ_FLAG_USER_1))
             continue;
+#if defined(T_LORA_PAGER)
+        if (lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) || lv_obj_has_flag(child, LV_OBJ_FLAG_FLOATING))
+            continue;
+        // Settings panels start hidden, so use the assigned positions before layout has run.
+        const auto y = countSettingsFlexButtons(child) == 2 ? settingsFooterOrder : lv_obj_get_style_y(child, LV_PART_MAIN);
+        children.push_back({child, lv_obj_get_style_x(child, LV_PART_MAIN), y});
+#else
+        children.push_back({child, lv_obj_get_x(child), lv_obj_get_y(child)});
 #endif
-        if (!lv_obj_has_flag(child, LV_OBJ_FLAG_USER_1))
-            children.push_back({child, lv_obj_get_x(child), lv_obj_get_y(child)});
     }
     std::stable_sort(children.begin(), children.end(), [](const auto &left, const auto &right) {
         return left.y == right.y ? left.x < right.x : left.y < right.y;
@@ -360,12 +373,26 @@ static void settingsFlexPanelLayout(lv_obj_t *panel)
         while (last < children.size() && children[last].y - children[first].y <= 7)
             ++last;
 
+#if defined(T_LORA_PAGER)
+        const lv_coord_t order = children[first].y;
+        auto isLabel = [](const SettingsFlexChild &child) { return lv_obj_check_type(child.object, &lv_label_class); };
+        std::stable_partition(children.begin() + first, children.begin() + last, isLabel);
+        const bool singleSwitch = last - first == 1 && lv_obj_check_type(children[first].object, &lv_switch_class);
+        const auto alignment =
+            singleSwitch ? LV_FLEX_ALIGN_END : (last - first > 1 ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_CENTER);
+#else
         bool isFooter = false;
         for (size_t i = first; i < last; ++i)
             isFooter |= countSettingsFlexButtons(children[i].object) == 2;
-        const lv_coord_t order = isFooter ? 30000 : children[first].y;
+        const lv_coord_t order = isFooter ? settingsFooterOrder : children[first].y;
+        const auto alignment = last - first > 1 ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_CENTER;
+#endif
 
         lv_obj_t *row = lv_obj_create(panel);
+#if defined(T_LORA_PAGER)
+        // Inherit the panel's theme text color through the transparent row.
+        lv_obj_remove_style_all(row);
+#endif
         lv_obj_add_flag(
             row, lv_obj_flag_t(LV_OBJ_FLAG_USER_1 | LV_OBJ_FLAG_EVENT_BUBBLE));
         lv_obj_remove_flag(row, lv_obj_flag_t(LV_OBJ_FLAG_SCROLLABLE |
@@ -376,17 +403,34 @@ static void settingsFlexPanelLayout(lv_obj_t *panel)
         lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
         lv_obj_set_style_layout(row, LV_LAYOUT_FLEX, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_flex_flow(row, LV_FLEX_FLOW_ROW, LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_flex_align(row, last - first > 1 ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_flex_align(row, alignment, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_pad_column(row, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_bg_opa(row, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_border_width(row, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
 
+#if defined(T_LORA_PAGER)
+        if (order == settingsFooterOrder)
+            lv_obj_set_style_pad_top(row, 5, LV_PART_MAIN);
+#endif
         for (size_t i = first; i < last; ++i) {
-            lv_obj_set_y(children[i].object, 0);
-            lv_obj_set_parent(children[i].object, row);
-            lv_obj_move_to_index(children[i].object, static_cast<int32_t>(i - first));
+            lv_obj_t *child = children[i].object;
+            lv_obj_set_y(child, 0);
+            lv_obj_set_parent(child, row);
+            lv_obj_move_to_index(child, static_cast<int32_t>(i - first));
+#if defined(T_LORA_PAGER)
+            if (lv_obj_check_type(child, &lv_textarea_class) || lv_obj_check_type(child, &lv_dropdown_class))
+                centerSettingsControlText(child);
+            if (isLabel(children[i])) {
+                const bool single = last - first == 1;
+                lv_obj_set_width(child, single ? LV_PCT(100) : 0);
+                if (!single)
+                    lv_obj_set_flex_grow(child, 1);
+                lv_obj_set_height(child, LV_SIZE_CONTENT);
+                lv_label_set_long_mode(child, LV_LABEL_LONG_WRAP);
+                lv_obj_set_style_text_align(child, single ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+            }
+#endif
         }
         first = last;
     }
@@ -403,8 +447,12 @@ static void settingsFlexPanelLayout(lv_obj_t *panel)
     for (size_t i = 0; i < rows.size(); ++i)
         lv_obj_move_to_index(rows[i], static_cast<int32_t>(i));
 
+#if defined(T_LORA_PAGER)
+    lv_obj_set_height(panel, LV_SIZE_CONTENT);
+#else
     const lv_coord_t width = lv_obj_get_width(panel);
     lv_obj_set_size(panel, width, LV_SIZE_CONTENT);
+#endif
     lv_obj_set_style_max_height(panel, LV_PCT(92), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_layout(panel, LV_LAYOUT_FLEX, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_flex_flow(panel, LV_FLEX_FLOW_COLUMN, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -603,7 +651,9 @@ static void pagerApplySettingsLayout()
         lv_obj_set_style_pad_bottom(panel, 6, LV_PART_MAIN);
     }
     lv_obj_set_style_pad_row(objects.settings_channel_panel, 4, LV_PART_MAIN);
+    lv_obj_set_style_margin_top(objects.obj5, 5, LV_PART_MAIN);
     lv_obj_set_style_pad_right(objects.settings_channel_panel, 5, LV_PART_MAIN);
+    lv_obj_add_flag(objects.settings_modify_channel_qr_panel, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_pad_row(objects.settings_about_panel, 8, LV_PART_MAIN);
 
     lv_obj_t *settingsPanels[] = {
@@ -615,10 +665,8 @@ static void pagerApplySettingsLayout()
         objects.settings_reset_panel, objects.settings_modify_channel_panel, objects.settings_about_panel,
         objects.settings_timezone};
     for (lv_obj_t *panel : settingsPanels) {
-        if (panel) {
+        if (panel)
             lv_obj_tree_walk(panel, pagerCompactSettingsControls, nullptr);
-            centerSettingsPanelDescriptions(panel);
-        }
     }
     lv_obj_remove_flag(objects.basic_settings_timezone_button, LV_OBJ_FLAG_HIDDEN);
 }
@@ -2352,9 +2400,11 @@ void TFTView_320x240::apply_hotfix(void)
 #endif
         lv_obj_add_event_cb(dropdown, compactSettingsDropdownList, LV_EVENT_READY, nullptr);
     }
+#if !defined(T_LORA_PAGER)
     for (lv_obj_t *panel : {objects.settings_username_panel, objects.settings_wifi_panel,
                             objects.settings_modify_channel_panel})
         normalizeSettingsTwoRowForm(panel);
+#endif
 
     lv_obj_set_y(lv_obj_get_child(objects.settings_screen_lock_panel, 2), 40);
     lv_obj_set_y(lv_obj_get_child(objects.settings_screen_lock_panel, 4), 75);
@@ -2364,6 +2414,7 @@ void TFTView_320x240::apply_hotfix(void)
     lv_obj_set_y(objects.settings_backup_checkbox, 0);
     lv_obj_set_y(objects.settings_restore_checkbox, 30);
     lv_obj_set_y(objects.settings_backup_restore_dropdown, 60);
+#if !defined(T_LORA_PAGER)
     for (lv_obj_t *panel : {objects.settings_reboot_panel, objects.settings_username_panel,
                             objects.settings_channel_panel, objects.settings_region_panel,
                             objects.settings_modem_preset_panel, objects.settings_device_role_panel,
@@ -2375,6 +2426,7 @@ void TFTView_320x240::apply_hotfix(void)
                             objects.settings_reset_panel, objects.settings_modify_channel_panel,
                             objects.settings_about_panel})
         centerSettingsPanelDescriptions(panel);
+#endif
 #endif
 
     // lv_imagebutton widgets are not group-default in LVGL, so add map controls explicitly.
@@ -5203,6 +5255,9 @@ void TFTView_320x240::ui_event_generate_psk(lv_event_t *e)
             c = '\0'; // remove paddings at the end of the url
     }
     std::string qr = "https://meshtastic.org/e/#" + base64Https;
+#if defined(T_LORA_PAGER)
+    lv_obj_move_to_index(objects.settings_modify_channel_qr_panel, -1);
+#endif
     lv_obj_remove_flag(objects.settings_modify_channel_qr_panel, LV_OBJ_FLAG_HIDDEN);
     THIS->qr = THIS->showQrCode(objects.settings_modify_channel_qr_panel, qr.c_str());
     lv_obj_add_state(objects.keyboard_button_3, LV_STATE_DISABLED);
