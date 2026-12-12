@@ -177,8 +177,7 @@ static void applySettingsSliderStyle(lv_obj_t *slider)
     lv_obj_set_style_border_color(slider, lv_color_hex(0x67ea94), track);
     lv_obj_set_style_border_width(slider, 1, track);
 #if defined(T_LORA_PAGER)
-    lv_obj_set_style_margin_top(slider, 3, track);
-    lv_obj_set_style_margin_bottom(slider, 3, track);
+    lv_obj_set_height(slider, 16);
     for (lv_style_selector_t state : {LV_STATE_FOCUSED, LV_STATE_FOCUS_KEY, LV_STATE_EDITED}) {
         lv_obj_set_style_outline_width(slider, 0, track | state);
         lv_obj_set_style_border_width(slider, 2, knob | state);
