@@ -177,7 +177,8 @@ static void applySettingsSliderStyle(lv_obj_t *slider)
     lv_obj_set_style_border_color(slider, lv_color_hex(0x67ea94), track);
     lv_obj_set_style_border_width(slider, 1, track);
 #if defined(T_LORA_PAGER)
-    lv_obj_set_height(slider, 16);
+    lv_obj_set_style_pad_all(slider, 3, knob);
+    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, knob);
     const lv_color_t focusColor = lv_color_hex(0x00e5ff);
     const lv_color_t selectedColor = lv_color_hex(0xffc107);
     for (lv_style_selector_t state : {LV_STATE_FOCUSED, LV_STATE_FOCUS_KEY}) {
@@ -709,8 +710,11 @@ static void pagerCreateTiltReturnSwitch()
     lv_obj_add_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_remove_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_SCROLLABLE);
     if (auto *group = lv_obj_get_group(objects.screen_timeout_slider)) {
-        lv_group_remove_obj(pagerTiltReturnSwitch);
-        lv_obj_t *focusOrder[] = {objects.screen_timeout_slider, objects.obj12__ok_button_w, objects.obj12__cancel_button_w};
+        lv_obj_t *focusOrder[] = {
+            objects.screen_timeout_slider,
+            pagerTiltReturnSwitch,
+            objects.obj12__ok_button_w,
+            objects.obj12__cancel_button_w};
         for (lv_obj_t *obj : focusOrder)
             lv_group_remove_obj(obj);
         for (lv_obj_t *obj : focusOrder)
