@@ -178,10 +178,27 @@ static void applySettingsSliderStyle(lv_obj_t *slider)
     lv_obj_set_style_border_width(slider, 1, track);
 #if defined(T_LORA_PAGER)
     lv_obj_set_height(slider, 16);
-    for (lv_style_selector_t state : {LV_STATE_FOCUSED, LV_STATE_FOCUS_KEY, LV_STATE_EDITED}) {
+    const lv_color_t focusColor = lv_color_hex(0x00e5ff);
+    const lv_color_t selectedColor = lv_color_hex(0xffc107);
+    for (lv_style_selector_t state : {LV_STATE_FOCUSED, LV_STATE_FOCUS_KEY}) {
         lv_obj_set_style_outline_width(slider, 0, track | state);
-        lv_obj_set_style_border_width(slider, 2, knob | state);
-        lv_obj_set_style_border_color(slider, lv_color_hex(state == LV_STATE_EDITED ? 0xffffff : 0xaafbff), knob | state);
+        lv_obj_set_style_border_width(slider, 2, track | state);
+        lv_obj_set_style_border_color(slider, focusColor, track | state);
+        lv_obj_set_style_bg_color(slider, focusColor, indicator | state);
+        lv_obj_set_style_bg_grad_color(slider, focusColor, indicator | state);
+        lv_obj_set_style_bg_color(slider, focusColor, knob | state);
+        lv_obj_set_style_border_width(slider, 3, knob | state);
+        lv_obj_set_style_border_color(slider, lv_color_white(), knob | state);
+    }
+    for (lv_style_selector_t state : {LV_STATE_EDITED, LV_STATE_PRESSED}) {
+        lv_obj_set_style_outline_width(slider, 0, track | state);
+        lv_obj_set_style_border_width(slider, 3, track | state);
+        lv_obj_set_style_border_color(slider, selectedColor, track | state);
+        lv_obj_set_style_bg_color(slider, selectedColor, indicator | state);
+        lv_obj_set_style_bg_grad_color(slider, selectedColor, indicator | state);
+        lv_obj_set_style_bg_color(slider, selectedColor, knob | state);
+        lv_obj_set_style_border_width(slider, 3, knob | state);
+        lv_obj_set_style_border_color(slider, lv_color_white(), knob | state);
     }
 #endif
 }
@@ -689,8 +706,6 @@ static void pagerCreateTiltReturnSwitch()
     lv_obj_set_style_border_color(pagerTiltReturnSwitch, lv_color_hex(0x606060), LV_PART_MAIN);
     lv_obj_set_style_bg_color(pagerTiltReturnSwitch, lv_color_white(), LV_PART_KNOB);
     lv_obj_set_style_bg_color(pagerTiltReturnSwitch, lv_color_hex(0x67ea94), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_clear_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
-    lv_obj_add_state(pagerTiltReturnSwitch, LV_STATE_DISABLED);
     lv_obj_add_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_remove_flag(pagerTiltReturnSwitch, LV_OBJ_FLAG_SCROLLABLE);
     if (auto *group = lv_obj_get_group(objects.screen_timeout_slider)) {
@@ -2251,10 +2266,17 @@ static void pagerApplyInsetFocus(lv_obj_t *obj)
         lv_obj_set_style_border_color(obj, lv_color_hex(0xaafbff), focus);
     } else if (lv_obj_check_type(obj, &lv_slider_class)) {
         const lv_style_selector_t focus = (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
+        const lv_style_selector_t indicator = (lv_style_selector_t)LV_PART_INDICATOR |
+                                              (lv_style_selector_t)LV_STATE_FOCUS_KEY;
         const lv_style_selector_t knobFocus = (lv_style_selector_t)LV_PART_KNOB | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
         lv_obj_set_style_outline_width(obj, 0, focus);
-        lv_obj_set_style_border_width(obj, 2, knobFocus);
-        lv_obj_set_style_border_color(obj, lv_color_hex(0xaafbff), knobFocus);
+        lv_obj_set_style_border_width(obj, 2, focus);
+        lv_obj_set_style_border_color(obj, lv_color_hex(0x00e5ff), focus);
+        lv_obj_set_style_bg_color(obj, lv_color_hex(0x00e5ff), indicator);
+        lv_obj_set_style_bg_grad_color(obj, lv_color_hex(0x00e5ff), indicator);
+        lv_obj_set_style_bg_color(obj, lv_color_hex(0x00e5ff), knobFocus);
+        lv_obj_set_style_border_width(obj, 3, knobFocus);
+        lv_obj_set_style_border_color(obj, lv_color_white(), knobFocus);
     }
 }
 
@@ -4846,7 +4868,10 @@ void TFTView_320x240::ui_event_timeout_button(lv_event_t *e)
         lv_obj_remove_flag(objects.settings_screen_timeout_panel, LV_OBJ_FLAG_HIDDEN);
 #if defined(T_LORA_PAGER)
         pagerCreateTiltReturnSwitch();
-        lv_obj_clear_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
+        if (THIS->db.config.display.wake_on_tap_or_motion)
+            lv_obj_add_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
+        else
+            lv_obj_clear_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
         lv_slider_set_value(objects.screen_timeout_slider, timeout / 10, LV_ANIM_OFF);
         pagerUpdateScreenTimeoutLabel(objects.screen_timeout_slider);
 #else
@@ -7516,8 +7541,9 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
             }
 #if defined(T_LORA_PAGER)
             meshtastic_Config_DisplayConfig &display = THIS->db.config.display;
-            if (display.wake_on_tap_or_motion) {
-                display.wake_on_tap_or_motion = false;
+            const bool tiltWakeEnabled = lv_obj_has_state(pagerTiltReturnSwitch, LV_STATE_CHECKED);
+            if (display.wake_on_tap_or_motion != tiltWakeEnabled) {
+                display.wake_on_tap_or_motion = tiltWakeEnabled;
                 THIS->controller->sendConfig(meshtastic_Config_DisplayConfig{display}, THIS->ownNode);
             }
 #endif
