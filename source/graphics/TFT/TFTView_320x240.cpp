@@ -177,7 +177,7 @@ static void applySettingsSliderStyle(lv_obj_t *slider)
     lv_obj_set_style_border_color(slider, lv_color_hex(0x67ea94), track);
     lv_obj_set_style_border_width(slider, 1, track);
 #if defined(T_LORA_PAGER)
-    lv_obj_set_style_pad_all(slider, 3, knob);
+    lv_obj_set_style_pad_all(slider, 5, knob);
     lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, knob);
     const lv_color_t focusColor = lv_color_hex(0x00e5ff);
     const lv_color_t selectedColor = lv_color_hex(0xffc107);
