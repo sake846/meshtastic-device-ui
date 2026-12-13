@@ -180,13 +180,11 @@ static void applySettingsSliderStyle(lv_obj_t *slider)
     const lv_color_t focusColor = lv_color_hex(0x00e5ff);
     for (lv_style_selector_t state : {LV_STATE_FOCUSED, LV_STATE_FOCUS_KEY}) {
         lv_obj_set_style_outline_width(slider, 0, track | state);
-        lv_obj_set_style_border_width(slider, 2, track | state);
+        lv_obj_set_style_border_width(slider, 1, track | state);
         lv_obj_set_style_border_color(slider, focusColor, track | state);
         lv_obj_set_style_bg_color(slider, focusColor, indicator | state);
         lv_obj_set_style_bg_grad_color(slider, focusColor, indicator | state);
         lv_obj_set_style_bg_color(slider, focusColor, knob | state);
-        lv_obj_set_style_border_width(slider, 3, knob | state);
-        lv_obj_set_style_border_color(slider, lv_color_white(), knob | state);
     }
 #endif
 }
@@ -2261,13 +2259,10 @@ static void pagerApplyInsetFocus(lv_obj_t *obj)
                                               (lv_style_selector_t)LV_STATE_FOCUS_KEY;
         const lv_style_selector_t knobFocus = (lv_style_selector_t)LV_PART_KNOB | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
         lv_obj_set_style_outline_width(obj, 0, focus);
-        lv_obj_set_style_border_width(obj, 2, focus);
         lv_obj_set_style_border_color(obj, lv_color_hex(0x00e5ff), focus);
         lv_obj_set_style_bg_color(obj, lv_color_hex(0x00e5ff), indicator);
         lv_obj_set_style_bg_grad_color(obj, lv_color_hex(0x00e5ff), indicator);
         lv_obj_set_style_bg_color(obj, lv_color_hex(0x00e5ff), knobFocus);
-        lv_obj_set_style_border_width(obj, 3, knobFocus);
-        lv_obj_set_style_border_color(obj, lv_color_white(), knobFocus);
     }
 }
 
