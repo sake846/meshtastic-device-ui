@@ -446,6 +446,12 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
     const uint32_t count = lv_obj_get_child_count(chat);
     const int32_t focusedIndex = pagerChatBubbleIndex(chat, lv_group_get_focused(group));
     if (diff > 0 && count > 0 && lv_obj_get_scroll_bottom(chat) <= 0) {
+        if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) > 0) {
+            lv_obj_t *lastBubble = lv_obj_get_child(chat, -1);
+            lv_obj_send_event(chat, LV_EVENT_SCROLL_END, nullptr);
+            if (lv_obj_get_child(chat, -1) != lastBubble)
+                return true;
+        }
         const int32_t lastIndex = static_cast<int32_t>(count) - 1;
         if (focusedIndex >= 0 && focusedIndex < lastIndex) {
             const int32_t nextIndex = focusedIndex + diff < lastIndex ? focusedIndex + diff : lastIndex;
@@ -481,7 +487,6 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
             lineHeight = lv_font_get_line_height(font);
     }
     lv_obj_scroll_by_bounded(chat, 0, -static_cast<int32_t>(diff) * lineHeight, LV_ANIM_OFF);
-    pagerFocusChatBubble(group, pagerVisibleChatBubble(chat));
     return true;
 }
 
