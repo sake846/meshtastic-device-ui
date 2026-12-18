@@ -361,25 +361,6 @@ bool pagerChatMessageFocused(lv_group_t *group)
 
 static bool pagerFocusChatInput(lv_group_t *group);
 
-static bool pagerFocusLatestChatMessage(lv_group_t *group)
-{
-    if (lv_group_get_focused(group) != objects.message_input_area)
-        return false;
-
-    lv_obj_t *chat = pagerVisibleChatContainer();
-    for (uint32_t count = chat ? lv_obj_get_child_count(chat) : 0; count > 0; --count) {
-        lv_obj_t *bubble = lv_obj_get_child(chat, count - 1);
-        lv_obj_t *label = pagerChatBubbleLabel(group, bubble);
-        if (!label)
-            continue;
-
-        lv_obj_scroll_to_view(bubble, LV_ANIM_OFF);
-        lv_group_focus_obj(label);
-        return lv_group_get_focused(group) == label;
-    }
-    return false;
-}
-
 static void pagerScrollChatByMessage(lv_group_t *group, lv_obj_t *chat, int16_t diff)
 {
     const uint32_t count = lv_obj_get_child_count(chat);
@@ -430,15 +411,9 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
     if (!group || !diff)
         return false;
 
-    if (lv_group_get_focused(group) == objects.message_input_area) {
-        if (diff > 0)
-            return true;
-        if (!pagerFocusLatestChatMessage(group))
-            return false;
-        return true;
-    }
-
-    lv_obj_t *chat = pagerChatScrollTarget(group);
+    lv_obj_t *chat = lv_group_get_focused(group) == objects.message_input_area
+        ? pagerVisibleChatContainer()
+        : pagerChatScrollTarget(group);
     if (!chat)
         return false;
 
