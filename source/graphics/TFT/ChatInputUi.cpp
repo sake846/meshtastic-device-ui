@@ -1,5 +1,6 @@
 #if HAS_TFT && defined(VIEW_320x240) || defined(VIEW_240x320)
 #include "graphics/view/TFT/ChatInputUi.h"
+#include "lvgl_private.h"
 #include "ui.h"
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_IME)
 #include "input/JapaneseIme.h"

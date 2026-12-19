@@ -4,6 +4,7 @@
 #include "configuration.h"
 #endif
 #include "graphics/view/TFT/SettingsLayout.h"
+#include "images.h"
 #include "lvgl_private.h"
 #include "ui.h"
 #include <algorithm>

@@ -2071,7 +2071,7 @@ void TFTView_320x240::ui_events_init(void)
             if (alertRingtoneDropdownInitializing || THIS->activeSettings != eAlertBuzzer)
                 return;
 
-            const int tone = lv_dropdown_get_selected(lv_event_get_target(event)) + 1;
+            const int tone = lv_dropdown_get_selected(lv_event_get_target_obj(event)) + 1;
             if (tone < 1 || tone >= numRingtones)
                 return;
 #if defined(USE_I2S_BUZZER)
