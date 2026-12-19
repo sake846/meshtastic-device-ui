@@ -19,6 +19,7 @@
 #include "graphics/map/CURLService.h"
 #include "graphics/map/MapPanel.h"
 #include "graphics/map/PMTileService.h"
+#include "graphics/map/QzssMapPopup.h"
 #include "graphics/map/StorageTileService.h"
 #include "graphics/map/TileProvider.h"
 #include "graphics/map/URLService.h"
@@ -7183,6 +7184,20 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             buf = displayText.c_str();
         }
     }
+    std::vector<QzssMap::Location> mapLocations;
+    for (uint8_t channel = 0; channel < c_max_channels; ++channel) {
+        if (channelGroup[channel] == container && db.channel[channel].has_settings &&
+            strcmp(db.channel[channel].settings.name, "QZSS-DCR") == 0 && entry.bodyOffset <= entry.text.size()) {
+            mapLocations = QzssMap::parseLocations(std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset));
+            break;
+        }
+    }
+    if (!mapLocations.empty()) {
+        if (displayText.empty())
+            displayText = buf;
+        displayText.append("\n[地図]");
+        buf = displayText.c_str();
+    }
 #endif
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
     const lv_font_t *messageFont = &device_ui_japanese_font;
@@ -7208,6 +7223,27 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
         add_style_chat_message_style(textLabel);
     } else {
         add_style_new_message_style(textLabel);
+    }
+#if defined(HAS_QZSS_DCR)
+    if (!mapLocations.empty()) {
+        auto *locations = new std::vector<QzssMap::Location>(std::move(mapLocations));
+        lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
+            auto locations = *static_cast<std::vector<QzssMap::Location> *>(lv_event_get_user_data(event));
+            if (THIS->hasPosition && QzssMap::validCoordinates(THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7))
+                locations.push_back({THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7, "Here", true});
+            if (!THIS->map) {
+                THIS->loadMap();
+                if (THIS->activePanel != objects.map_panel)
+                    lv_obj_add_flag(objects.map_panel, LV_OBJ_FLAG_HIDDEN);
+            }
+            QzssMap::showPopup(std::move(locations), THIS->storage);
+        }, LV_EVENT_CLICKED, locations);
+        lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
+            delete static_cast<std::vector<QzssMap::Location> *>(lv_event_get_user_data(event));
+        }, LV_EVENT_DELETE, locations);
+    } else
+#endif
+    if (!entry.sent) {
         lv_obj_add_event_cb(textLabel, ui_event_chatNodeButton, LV_EVENT_CLICKED,
                             reinterpret_cast<void *>(static_cast<uintptr_t>(entry.node)));
     }
