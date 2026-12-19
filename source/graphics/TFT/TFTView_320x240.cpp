@@ -7300,6 +7300,25 @@ void TFTView_320x240::appendChatEntry(lv_obj_t *container, ChatHistory::Entry en
     const bool follow =
         ownMessage || !history.opened ||
         (history.atLatest() && (visible ? lv_obj_get_scroll_bottom(container) <= 20 : history.scrollY == INT32_MAX));
+#if defined(HAS_QZSS_DCR)
+    const auto &callbacks = getQzssSettingsUiCallbacks();
+    if (callbacks.mergeMessagePart) {
+        for (uint8_t ch = 0; ch < c_max_channels; ++ch) {
+            if (channelGroup[ch] != container || !db.channel[ch].has_settings ||
+                strcmp(db.channel[ch].settings.name, "QZSS-DCR") != 0)
+                continue;
+            const size_t merged = history.mergeQzssEntry(entry, [&](auto &parts, auto body, auto &combined) {
+                return callbacks.mergeMessagePart(callbacks.context, parts, body, combined);
+            });
+            if (merged != SIZE_MAX) {
+                if (visible && merged >= history.first() && merged < history.last())
+                    renderChat(container, follow);
+                return;
+            }
+            break;
+        }
+    }
+#endif
     history.append(std::move(entry), follow);
     if (!visible || !follow)
         return;

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 enum class QzssM10ResetUiStatus : uint8_t {
     Idle,
@@ -46,6 +47,7 @@ struct QzssSettingsUiCallbacks
     QzssSettingsUiState (*read)(void *) = nullptr;
     bool (*save)(void *, const QzssSettingsUiState &) = nullptr;
     std::string (*formatMessageForDisplay)(void *, std::string_view) = nullptr;
+    bool (*mergeMessagePart)(void *, std::vector<std::string> &, std::string_view, std::string &) = nullptr;
     void (*setReceptionEnabled)(void *, bool) = nullptr;
     QzssReceptionUiState (*readReceptionStatus)(void *) = nullptr;
     uint8_t (*satelliteIdForNode)(void *, uint32_t) = nullptr;
