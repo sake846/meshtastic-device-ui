@@ -7141,6 +7141,7 @@ void TFTView_320x240::addMessage(lv_obj_t *container, uint32_t msgTime, uint32_t
     snprintf(text + length, sizeof(text) - length, "%s", msg);
     ChatHistory::Entry entry;
     entry.text = text;
+    entry.bodyOffset = length;
     entry.sent = true;
     entry.requestId = requestId;
     entry.status = status;
@@ -7168,6 +7169,21 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     lv_obj_set_style_pad_bottom(hiddenPanel, 0, LV_PART_MAIN);
     hiddenPanel->user_data = reinterpret_cast<void *>(static_cast<uintptr_t>(entry.requestId));
     const char *buf = entry.text.c_str();
+#if defined(HAS_QZSS_DCR)
+    std::string displayText;
+    const auto &callbacks = getQzssSettingsUiCallbacks();
+    if (callbacks.read && callbacks.formatMessageForDisplay &&
+        callbacks.read(callbacks.context).compactDisplayEnabled && entry.bodyOffset <= entry.text.size()) {
+        const std::string_view text(entry.text.data(), entry.text.size());
+        const auto body = text.substr(entry.bodyOffset);
+        auto formatted = callbacks.formatMessageForDisplay(callbacks.context, body);
+        if (formatted != body) {
+            displayText.assign(text.substr(0, entry.bodyOffset));
+            displayText.append(formatted);
+            buf = displayText.c_str();
+        }
+    }
+#endif
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
     const lv_font_t *messageFont = &device_ui_japanese_font;
 #else
@@ -9061,7 +9077,7 @@ void TFTView_320x240::newMessage(uint32_t from, uint32_t to, uint8_t ch, const c
     sprintf(&buf[pos], "%s", msg);
 
     // place message into container
-    newMessage(from, container, ch, buf);
+    newMessage(from, container, ch, buf, pos);
 
     if (!restore) {
         // display msg popup if not already viewing the messages
@@ -9096,10 +9112,11 @@ void TFTView_320x240::newMessage(uint32_t from, uint32_t to, uint8_t ch, const c
  * @param ch
  * @param msg
  */
-void TFTView_320x240::newMessage(uint32_t nodeNum, lv_obj_t *container, uint8_t ch, const char *msg)
+void TFTView_320x240::newMessage(uint32_t nodeNum, lv_obj_t *container, uint8_t ch, const char *msg, size_t bodyOffset)
 {
     ChatHistory::Entry entry;
     entry.text = msg;
+    entry.bodyOffset = bodyOffset;
     entry.node = nodeNum;
     appendChatEntry(container, std::move(entry));
 }
@@ -9168,7 +9185,7 @@ void TFTView_320x240::restoreMessage(const LogMessage &msg)
 
         lv_obj_t *container = newMessageContainer(msg.from, msg.to, msg.ch);
         lv_obj_add_flag(container, LV_OBJ_FLAG_HIDDEN);
-        newMessage(msg.from, container, msg.ch, buf);
+        newMessage(msg.from, container, msg.ch, buf, pos + len);
     }
 }
 

@@ -15,6 +15,7 @@ class ChatHistory
         uint32_t requestId = 0;
         LogMessage::MsgStatus status = LogMessage::eNone;
         bool sent = false;
+        size_t bodyOffset = 0;
     };
     static constexpr size_t window = 100;
     static constexpr size_t step = 25;

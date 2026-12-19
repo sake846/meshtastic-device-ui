@@ -437,10 +437,8 @@ void closeQzssOnCancel(lv_event_t *)
     closeQzssDialog();
 }
 
-void addQzssSwitch(lv_obj_t *panel, const char *text, int y, bool initialValue, bool *pendingValue)
+void addQzssSwitch(lv_obj_t *panel, const char *text, bool initialValue, bool *pendingValue)
 {
-#if defined(T_LORA_PAGER)
-    (void)y;
     panel = lv_obj_create(panel);
     lv_obj_remove_style_all(panel);
     lv_obj_set_scrollable(panel, false);
@@ -448,19 +446,14 @@ void addQzssSwitch(lv_obj_t *panel, const char *text, int y, bool initialValue, 
     lv_obj_set_size(panel, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-#endif
     auto *label = lv_label_create(panel);
     lv_label_set_text(label, text);
-#if !defined(T_LORA_PAGER)
-    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, y + 4);
-#endif
 
     auto *toggle = lv_switch_create(panel);
 #if defined(T_LORA_PAGER)
     lv_obj_set_size(toggle, 50, 22);
 #else
     lv_obj_set_size(toggle, 50, 25);
-    lv_obj_align(toggle, LV_ALIGN_TOP_RIGHT, 0, y);
 #endif
     applySettingsSwitchStyle(toggle);
     *pendingValue = initialValue;
@@ -505,8 +498,12 @@ void openQzssSettings(lv_event_t *event)
     lv_obj_set_style_border_width(panel, lv_obj_get_style_border_width(reference, LV_PART_MAIN), LV_PART_MAIN);
     lv_obj_set_style_border_color(panel, lv_obj_get_style_border_color(reference, LV_PART_MAIN), LV_PART_MAIN);
     lv_obj_set_style_radius(panel, lv_obj_get_style_radius(reference, LV_PART_MAIN), LV_PART_MAIN);
-#if defined(T_LORA_PAGER)
-    lv_obj_set_size(panel, 228, LV_SIZE_CONTENT);
+#if defined(T_DECK)
+    lv_obj_set_width(panel, lv_obj_get_style_width(reference, LV_PART_MAIN));
+#else
+    lv_obj_set_width(panel, 228);
+#endif
+    lv_obj_set_height(panel, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_top(panel, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(panel, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_left(panel, 8, LV_PART_MAIN);
@@ -514,19 +511,13 @@ void openQzssSettings(lv_event_t *event)
     lv_obj_set_style_pad_row(panel, 4, LV_PART_MAIN);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
-#elif defined(T_DECK)
-    lv_obj_set_style_pad_all(panel, 10, LV_PART_MAIN);
-    lv_obj_set_size(panel, lv_obj_get_style_width(reference, LV_PART_MAIN), 200);
-#else
-    lv_obj_set_style_pad_all(panel, 10, LV_PART_MAIN);
-    lv_obj_set_size(panel, 228, 190);
-#endif
     lv_obj_set_scrollable(panel, false);
     lv_obj_center(panel);
     lv_label_set_text(lv_label_create(panel), "QZSS");
-    addQzssSwitch(panel, "L1S Reception", 25, currentSettings.receptionEnabled, &qzssPendingSettings.receptionEnabled);
-    addQzssSwitch(panel, "LoRa Forwarding", 60, currentSettings.forwardingEnabled, &qzssPendingSettings.forwardingEnabled);
-    addQzssSwitch(panel, "Wake on Message", 90, currentSettings.wakeOnMessageEnabled, &qzssPendingSettings.wakeOnMessageEnabled);
+    addQzssSwitch(panel, "L1S Reception", currentSettings.receptionEnabled, &qzssPendingSettings.receptionEnabled);
+    addQzssSwitch(panel, "LoRa Forwarding", currentSettings.forwardingEnabled, &qzssPendingSettings.forwardingEnabled);
+    addQzssSwitch(panel, "Wake on Message", currentSettings.wakeOnMessageEnabled, &qzssPendingSettings.wakeOnMessageEnabled);
+    addQzssSwitch(panel, "Compact Display", currentSettings.compactDisplayEnabled, &qzssPendingSettings.compactDisplayEnabled);
 
 #if defined(T_DECK) || defined(T_LORA_PAGER)
     auto *resetRow = lv_obj_create(panel);
@@ -536,9 +527,6 @@ void openQzssSettings(lv_event_t *event)
     lv_obj_set_size(resetRow, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(resetRow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(resetRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-#if defined(T_DECK)
-    lv_obj_align(resetRow, LV_ALIGN_TOP_MID, 0, 118);
-#endif
     lv_label_set_text(lv_label_create(resetRow), "Reset M10");
     qzssRescanButton = lv_button_create(resetRow);
     lv_obj_remove_flag(qzssRescanButton, LV_OBJ_FLAG_SCROLLABLE);
@@ -570,11 +558,8 @@ void openQzssSettings(lv_event_t *event)
     lv_obj_set_flex_align(buttonParent, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 #if defined(T_LORA_PAGER)
     lv_obj_set_style_pad_column(buttonParent, 4, LV_PART_MAIN);
-#elif defined(T_DECK)
-    lv_obj_align(buttonParent, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_pad_column(buttonParent, 8, LV_PART_MAIN);
 #else
-    lv_obj_align(buttonParent, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_pad_column(buttonParent, 8, LV_PART_MAIN);
 #endif
 
     auto *ok = lv_button_create(buttonParent);

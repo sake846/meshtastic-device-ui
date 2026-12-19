@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 enum class QzssM10ResetUiStatus : uint8_t {
     Idle,
@@ -17,6 +19,7 @@ struct QzssSettingsUiState
     bool receptionEnabled = false;
     bool forwardingEnabled = false;
     bool wakeOnMessageEnabled = false;
+    bool compactDisplayEnabled = true;
 };
 
 struct QzssReceptionUiState
@@ -42,6 +45,7 @@ struct QzssSettingsUiCallbacks
     void *context = nullptr;
     QzssSettingsUiState (*read)(void *) = nullptr;
     bool (*save)(void *, const QzssSettingsUiState &) = nullptr;
+    std::string (*formatMessageForDisplay)(void *, std::string_view) = nullptr;
     void (*setReceptionEnabled)(void *, bool) = nullptr;
     QzssReceptionUiState (*readReceptionStatus)(void *) = nullptr;
     uint8_t (*satelliteIdForNode)(void *, uint32_t) = nullptr;
