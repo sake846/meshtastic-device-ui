@@ -1,11 +1,38 @@
 #pragma once
 
+#include <atomic>
 #include <stdint.h>
 
 class DisplayDriverConfig;
 class DisplayDriver;
 class InputDriver;
 class IClientBase;
+
+enum class QzssM10ResetUiStatus : uint8_t {
+    Idle,
+    Searching,
+    Complete,
+    NotFound,
+    ResetFailed,
+    Unavailable,
+    TimedOut
+};
+
+struct QzssSettingsUiState
+{
+    bool receptionEnabled = false;
+    bool forwardingEnabled = false;
+    bool wakeOnMessageEnabled = false;
+};
+
+struct QzssSettingsUiCallbacks
+{
+    void *context = nullptr;
+    QzssSettingsUiState (*read)(void *) = nullptr;
+    bool (*save)(void *, const QzssSettingsUiState &) = nullptr;
+    bool (*requestM10Reset)(void *) = nullptr;
+    QzssM10ResetUiStatus (*readM10ResetStatus)(void *, uint32_t *) = nullptr;
+};
 
 /**
  * @brief DeviceGUI - this class hierarchy implements the view part of MVC
@@ -23,6 +50,16 @@ class DeviceGUI
     virtual void wakeUp(void);
     virtual bool prepareShutdown(uint32_t timeoutMs) { return true; }
     virtual void toggleDisplay(void);
+    void wakeDisplayForMessage(uint32_t durationMs);
+    void cancelMessageDisplayWake();
+    void setQzssSettingsUiCallbacks(const QzssSettingsUiCallbacks &callbacks)
+    {
+        qzssSettingsUiCallbacks = callbacks;
+    }
+    const QzssSettingsUiCallbacks &getQzssSettingsUiCallbacks() const
+    {
+        return qzssSettingsUiCallbacks;
+    }
     virtual void triggerHeartbeat(void) {}
     // called to inform view to do screen blanking
     virtual void blankScreen(bool enable) {}
@@ -37,4 +74,17 @@ class DeviceGUI
   protected:
     DisplayDriver *displaydriver;
     InputDriver *inputdriver;
+
+private:
+    void serviceMessageDisplayWake();
+    std::atomic<uint32_t> messageDisplayWakeRequestMs{0};
+    QzssSettingsUiCallbacks qzssSettingsUiCallbacks{};
+    std::atomic<bool> cancelMessageDisplayWakeRequest{false};
+    bool messageDisplayWakeActive = false;
+    bool messageDisplayWakeAwaitingWake = false;
+    bool messageDisplayWakeTimedOut = false;
+    uint32_t messageDisplayWakeStartedAt = 0;
+    uint32_t messageDisplayWakeDurationMs = 0;
+    uint16_t messageDisplayWakeOriginalTimeout = 0;
+    uint16_t messageDisplayWakeTimeout = 0;
 };
