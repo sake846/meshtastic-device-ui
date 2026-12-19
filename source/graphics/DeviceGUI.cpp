@@ -337,6 +337,20 @@ static bool pagerFocusChatBubble(lv_group_t *group, lv_obj_t *bubble)
     return lv_group_get_focused(group) == label;
 }
 
+static bool pagerFocusChatBubbleWithoutScrolling(lv_group_t *group, lv_obj_t *bubble)
+{
+    lv_obj_t *label = pagerChatBubbleLabel(group, bubble);
+    if (!label)
+        return false;
+
+    const bool scrollOnFocus = lv_obj_has_flag(label, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    lv_obj_remove_flag(label, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    lv_group_focus_obj(label);
+    if (scrollOnFocus)
+        lv_obj_add_flag(label, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    return lv_group_get_focused(group) == label;
+}
+
 static lv_obj_t *pagerVisibleChatBubble(lv_obj_t *chat)
 {
     const int32_t scrollTop = lv_obj_get_scroll_y(chat);
@@ -411,9 +425,8 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
     if (!group || !diff)
         return false;
 
-    lv_obj_t *chat = lv_group_get_focused(group) == objects.message_input_area
-        ? pagerVisibleChatContainer()
-        : pagerChatScrollTarget(group);
+    const bool inputFocused = lv_group_get_focused(group) == objects.message_input_area;
+    lv_obj_t *chat = inputFocused ? pagerVisibleChatContainer() : pagerChatScrollTarget(group);
     if (!chat)
         return false;
 
@@ -424,8 +437,15 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
         if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) > 0) {
             lv_obj_t *lastBubble = lv_obj_get_child(chat, -1);
             lv_obj_send_event(chat, LV_EVENT_SCROLL_END, nullptr);
-            if (lv_obj_get_child(chat, -1) != lastBubble)
+            if (lv_obj_get_child(chat, -1) != lastBubble) {
+                if (inputFocused)
+                    pagerFocusChatBubbleWithoutScrolling(group, pagerVisibleChatBubble(chat));
                 return true;
+            }
+        }
+        if (inputFocused) {
+            pagerFocusChatBubbleWithoutScrolling(group, pagerVisibleChatBubble(chat));
+            return true;
         }
         const int32_t lastIndex = static_cast<int32_t>(count) - 1;
         if (focusedIndex >= 0 && focusedIndex < lastIndex) {
@@ -439,8 +459,11 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
         return true;
     }
 
-    if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) <= 0)
+    if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) <= 0) {
+        if (inputFocused && count > 0)
+            pagerFocusChatBubbleWithoutScrolling(group, pagerVisibleChatBubble(chat));
         return true;
+    }
 
     if (pagerFunctionModifierActive) {
         pagerScrollChatByMessage(group, chat, diff);
@@ -462,6 +485,7 @@ static bool pagerScrollChat(lv_group_t *group, int16_t diff)
             lineHeight = lv_font_get_line_height(font);
     }
     lv_obj_scroll_by_bounded(chat, 0, -static_cast<int32_t>(diff) * lineHeight, LV_ANIM_OFF);
+    pagerFocusChatBubbleWithoutScrolling(group, pagerVisibleChatBubble(chat));
     return true;
 }
 
