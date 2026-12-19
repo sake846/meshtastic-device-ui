@@ -180,10 +180,20 @@ void DeviceGUI::serviceMessageDisplayWake()
     }
 }
 
+void DeviceGUI::wakeDisplayForMotion()
+{
+    motionDisplayWakeRequested.store(true);
+}
+
 void DeviceGUI::task_handler(void)
 {
+    if (motionDisplayWakeRequested.exchange(false)) {
+        cancelMessageDisplayWake();
+        displaydriver->forceWakeup();
+    }
     displaydriver->task_handler();
     serviceMessageDisplayWake();
+    displaySleeping.store(displaydriver->isPowersaving());
 #if defined(INPUTDRIVER_ROTARY_TYPE)
     if (pagerRotaryDriver)
         pagerRotaryDriver->task_handler();

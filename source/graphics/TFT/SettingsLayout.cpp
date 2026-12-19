@@ -95,8 +95,29 @@ void applySettingsSliderStyle(lv_obj_t *slider)
     lv_obj_set_style_border_color(slider, lv_color_hex(0x67ea94), track);
     lv_obj_set_style_border_width(slider, 1, track);
 #if defined(T_LORA_PAGER)
+    bool compactSlider = false;
+    for (lv_obj_t *parent = lv_obj_get_parent(slider); parent; parent = lv_obj_get_parent(parent)) {
+        if (parent == objects.settings_brightness_panel || parent == objects.settings_screen_timeout_panel ||
+            parent == objects.settings_alert_buzzer_panel) {
+            compactSlider = true;
+            break;
+        }
+    }
+    if (compactSlider) {
+        constexpr int knobDiameter = 22;
+        constexpr int trackHeight = 10;
+        constexpr int trackInset = (knobDiameter - trackHeight) / 2;
+        // Keep the knob inside the flex row's clipping bounds.
+        lv_obj_set_height(slider, knobDiameter);
+        lv_obj_set_style_transform_height(slider, -trackInset, track);
+        lv_obj_set_style_pad_all(slider, 0, knob);
+        lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, knob);
+    }
+
     const lv_color_t focusColor = lv_color_hex(0x00e5ff);
     for (lv_style_selector_t state : {LV_STATE_FOCUSED, LV_STATE_FOCUS_KEY}) {
+        if (compactSlider)
+            lv_obj_set_style_border_color(slider, focusColor, indicator | state);
         lv_obj_set_style_outline_width(slider, 0, track | state);
         lv_obj_set_style_border_width(slider, 1, track | state);
         lv_obj_set_style_border_color(slider, focusColor, track | state);

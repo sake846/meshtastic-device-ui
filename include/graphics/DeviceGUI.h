@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graphics/common/QzssUiState.h"
 #include <atomic>
 #include <stdint.h>
 
@@ -7,32 +8,6 @@ class DisplayDriverConfig;
 class DisplayDriver;
 class InputDriver;
 class IClientBase;
-
-enum class QzssM10ResetUiStatus : uint8_t {
-    Idle,
-    Searching,
-    Complete,
-    NotFound,
-    ResetFailed,
-    Unavailable,
-    TimedOut
-};
-
-struct QzssSettingsUiState
-{
-    bool receptionEnabled = false;
-    bool forwardingEnabled = false;
-    bool wakeOnMessageEnabled = false;
-};
-
-struct QzssSettingsUiCallbacks
-{
-    void *context = nullptr;
-    QzssSettingsUiState (*read)(void *) = nullptr;
-    bool (*save)(void *, const QzssSettingsUiState &) = nullptr;
-    bool (*requestM10Reset)(void *) = nullptr;
-    QzssM10ResetUiStatus (*readM10ResetStatus)(void *, uint32_t *) = nullptr;
-};
 
 /**
  * @brief DeviceGUI - this class hierarchy implements the view part of MVC
@@ -52,6 +27,8 @@ class DeviceGUI
     virtual void toggleDisplay(void);
     void wakeDisplayForMessage(uint32_t durationMs);
     void cancelMessageDisplayWake();
+    bool isDisplaySleeping() const { return displaySleeping.load(); }
+    void wakeDisplayForMotion();
     void setQzssSettingsUiCallbacks(const QzssSettingsUiCallbacks &callbacks)
     {
         qzssSettingsUiCallbacks = callbacks;
@@ -77,6 +54,8 @@ class DeviceGUI
 
 private:
     void serviceMessageDisplayWake();
+    std::atomic<bool> displaySleeping{false};
+    std::atomic<bool> motionDisplayWakeRequested{false};
     std::atomic<uint32_t> messageDisplayWakeRequestMs{0};
     QzssSettingsUiCallbacks qzssSettingsUiCallbacks{};
     std::atomic<bool> cancelMessageDisplayWakeRequest{false};

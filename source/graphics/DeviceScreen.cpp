@@ -97,6 +97,16 @@ void DeviceScreen::cancelMessageDisplayWake()
     gui->cancelMessageDisplayWake();
 }
 
+bool DeviceScreen::isDisplaySleeping() const
+{
+    return gui->isDisplaySleeping();
+}
+
+void DeviceScreen::wakeDisplayForMotion()
+{
+    gui->wakeDisplayForMotion();
+}
+
 void DeviceScreen::setQzssSettingsUiCallbacks(const QzssSettingsUiCallbacks &callbacks)
 {
     gui->setQzssSettingsUiCallbacks(callbacks);

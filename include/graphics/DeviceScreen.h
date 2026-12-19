@@ -35,8 +35,10 @@ class DeviceScreen
     void task_handler(void);
     void toggleDisplay(void);
     void forceWakeup(void);
-    void wakeDisplayForMessage(uint32_t durationMs);
+    void wakeDisplayForMessage(uint32_t durationMs = 5000);
     void cancelMessageDisplayWake();
+    bool isDisplaySleeping() const;
+    void wakeDisplayForMotion();
     void setQzssSettingsUiCallbacks(const QzssSettingsUiCallbacks &callbacks);
     bool prepareShutdown(uint32_t timeoutMs = 1000);
 

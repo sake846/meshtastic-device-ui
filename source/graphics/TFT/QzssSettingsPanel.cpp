@@ -8,7 +8,6 @@
 #include "graphics/view/TFT/SettingsLayout.h"
 #include "util/ILog.h"
 #include "graphics/DeviceGUI.h"
-#include "gps/QzssDcr.h"
 #include "lv_i18n.h"
 #include "lvgl_private.h"
 #include "styles.h"
@@ -41,6 +40,7 @@ lv_group_t *rescanPopupGroup = nullptr;
 std::vector<std::pair<lv_indev_t *, lv_group_t *>> rescanPopupPreviousGroups;
 bool rescanClosing = false;
 bool rescanInProgress = false;
+uint32_t rescanStartedAt = 0;
 #endif
 
 void recordPreviousGroup(std::vector<std::pair<lv_indev_t *, lv_group_t *>> &saved, lv_indev_t *input, lv_group_t *group)
@@ -322,9 +322,13 @@ void updateRescanStatus()
         return;
 
     uint32_t detectedBaud = 0;
-    const auto status = qzssSettingsUiCallbacks.readM10ResetStatus(qzssSettingsUiCallbacks.context, &detectedBaud);
-    if (status == QzssM10ResetUiStatus::Searching)
-        return;
+    auto status = qzssSettingsUiCallbacks.readM10ResetStatus(qzssSettingsUiCallbacks.context, &detectedBaud);
+    if (status == QzssM10ResetUiStatus::Searching) {
+        constexpr uint32_t resetUiTimeoutMs = 25000;
+        if (lv_tick_elaps(rescanStartedAt) < resetUiTimeoutMs)
+            return;
+        status = QzssM10ResetUiStatus::TimedOut;
+    }
 
     rescanInProgress = false;
     updateRescanButton();
@@ -355,6 +359,7 @@ void requestM10ResetFromSettings()
                            qzssSettingsUiCallbacks.requestM10Reset(qzssSettingsUiCallbacks.context);
     if (requested) {
         rescanInProgress = true;
+        rescanStartedAt = lv_tick_get();
         updateRescanButton();
         showRescanPopup("Searching M10 baud rates...", true);
         return;
@@ -742,11 +747,11 @@ void refreshQzssStatus()
 
     constexpr char statusGray[] = "808080";
     constexpr char statusBlue[] = "AAFBFF";
-    const bool m10Detected = QzssDcr::isUbloxM10Detected();
-    const bool enabled = m10Detected && QzssDcr::isEnabled();
-    QzssDcr::SatelliteStatus satellites[QzssDcr::MAX_QZSS_SATELLITES] = {};
-    uint8_t satelliteCount = 0;
-    const bool hasReport = enabled && QzssDcr::getSatelliteStatus(satellites, satelliteCount);
+    const auto reception = qzssSettingsUiCallbacks.readReceptionStatus
+                               ? qzssSettingsUiCallbacks.readReceptionStatus(qzssSettingsUiCallbacks.context)
+                               : QzssReceptionUiState{};
+    const bool m10Detected = reception.m10Detected;
+    const bool hasReport = reception.hasSatelliteReport;
 
     const char *m10Color = m10Detected ? statusBlue : statusGray;
     const char *qzssColor = hasReport ? statusBlue : statusGray;
@@ -754,14 +759,12 @@ void refreshQzssStatus()
     char qzssStatus[24] = "QZSS:WAIT";
     char rxStatus[24] = "WAIT";
     if (hasReport)
-        std::snprintf(qzssStatus, sizeof(qzssStatus), "QZSS:%u", static_cast<unsigned>(satelliteCount));
+        std::snprintf(qzssStatus, sizeof(qzssStatus), "QZSS:%u", static_cast<unsigned>(reception.satelliteCount));
 
-    uint8_t capturedSvId = 0;
-    uint8_t ageSeconds = 0;
-    if (enabled && QzssDcr::getCapturedSatellite(capturedSvId, &ageSeconds)) {
+    if (reception.hasCapturedSatellite) {
         rxColor = statusBlue;
-        std::snprintf(rxStatus, sizeof(rxStatus), "Q%u %usec", static_cast<unsigned>(capturedSvId),
-                      static_cast<unsigned>(ageSeconds));
+        std::snprintf(rxStatus, sizeof(rxStatus), "Q%u %usec", static_cast<unsigned>(reception.capturedSatelliteId),
+                      static_cast<unsigned>(reception.capturedAgeSeconds));
     }
 
     char status[96];

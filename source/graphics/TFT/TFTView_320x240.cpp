@@ -7,9 +7,6 @@
 #if __has_include("configuration.h")
 #include "configuration.h"
 #endif
-#if defined(HAS_QZSS_DCR)
-#include "gps/QzssDcr.h"
-#endif
 #include "Arduino.h"
 #include "graphics/common/BatteryLevel.h"
 #include "graphics/common/LoRaPresets.h"
@@ -3154,7 +3151,11 @@ void TFTView_320x240::ui_event_LocationButton(lv_event_t *e)
     lv_event_code_t event_code = lv_event_get_code(e);
 #if defined(HAS_QZSS_DCR)
     if (event_code == LV_EVENT_SHORT_CLICKED && THIS->configComplete && THIS->activeSettings == eNone) {
-        QzssDcr::setReceptionEnabled(!QzssDcr::isEnabled());
+        const auto &callbacks = THIS->getQzssSettingsUiCallbacks();
+        if (callbacks.read && callbacks.setReceptionEnabled) {
+            const auto state = callbacks.read(callbacks.context);
+            callbacks.setReceptionEnabled(callbacks.context, !state.receptionEnabled);
+        }
         refreshQzssStatus();
         return;
     }
@@ -5422,8 +5423,9 @@ void TFTView_320x240::ui_event_node_details(lv_event_t *e)
 {
 #if defined(HAS_QZSS_DCR)
     const uint32_t nodeNum = THIS->currentNode;
-    if (nodeNum > QzssDcr::MICHIBIKI_NODE_NUM_BASE &&
-        nodeNum <= QzssDcr::MICHIBIKI_NODE_NUM_BASE + QzssDcr::MAX_QZSS_SATELLITES) {
+    const auto &callbacks = THIS->getQzssSettingsUiCallbacks();
+    const uint8_t svId = callbacks.satelliteIdForNode ? callbacks.satelliteIdForNode(callbacks.context, nodeNum) : 0;
+    if (svId) {
         const NodeRecord *record = THIS->nodeRecord(nodeNum);
         if (record) {
             THIS->setNodeImage(nodeNum, static_cast<MeshtasticView::eRole>(record->user.role), record->unmessagable,
@@ -5432,9 +5434,8 @@ void TFTView_320x240::ui_event_node_details(lv_event_t *e)
             lv_label_set_text(objects.node_details_name_short_label, THIS->nodeShortName(nodeNum));
             lv_label_set_text(objects.node_details_battery_label, "");
 
-            QzssDcr::SatelliteReceptionStatus status{};
-            const uint8_t svId = static_cast<uint8_t>(nodeNum - QzssDcr::MICHIBIKI_NODE_NUM_BASE);
-            if (QzssDcr::getSatelliteReceptionStatus(svId, status)) {
+            QzssSatelliteUiState status{};
+            if (callbacks.readSatelliteStatus && callbacks.readSatelliteStatus(callbacks.context, svId, status)) {
                 char signalText[32] = {};
                 if (status.cno && status.hasL1S) {
                     std::snprintf(signalText, sizeof(signalText), "C/N0 %u MT%u", static_cast<unsigned>(status.cno),
@@ -9787,6 +9788,10 @@ NodeListRenderContext TFTView_320x240::nodeListRenderContext(void) const
     context.highlightTelemetry = lv_obj_has_state(objects.nodes_hl_telemetry_switch, LV_STATE_CHECKED);
     context.highlightIaq = lv_obj_has_state(objects.nodes_hliaq_switch, LV_STATE_CHECKED);
     std::snprintf(context.highlightName, sizeof(context.highlightName), "%s", lv_textarea_get_text(objects.nodes_hl_name_area));
+    const auto &callbacks = getQzssSettingsUiCallbacks();
+    context.qzssContext = callbacks.context;
+    context.qzssSatelliteId = callbacks.satelliteIdForNode;
+    context.qzssReadStatus = callbacks.readSatelliteStatus;
     return context;
 }
 
@@ -10050,8 +10055,8 @@ void TFTView_320x240::setNodeImage(uint32_t nodeNum, eRole role, bool unmessagab
 {
     const void *source = &img_node_client_image;
 #if defined(HAS_QZSS_DCR)
-    if (nodeNum > QzssDcr::MICHIBIKI_NODE_NUM_BASE &&
-        nodeNum <= QzssDcr::MICHIBIKI_NODE_NUM_BASE + QzssDcr::MAX_QZSS_SATELLITES) {
+    const auto &callbacks = getQzssSettingsUiCallbacks();
+    if (callbacks.satelliteIdForNode && callbacks.satelliteIdForNode(callbacks.context, nodeNum)) {
         NodeListRowPresentation::applyNodeImage(img, nodeNum, &img_home_location_button_image, false, true);
         lv_obj_set_style_image_recolor(img, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_image_recolor_opa(img, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
