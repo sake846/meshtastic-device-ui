@@ -72,9 +72,41 @@ static void pagerApplyInsetFocus(lv_obj_t *obj);
 #include <time.h>
 #include <vector>
 
+static char configuredRingtone[231] = {};
+static char alertRingtoneDialogOriginal[231] = {};
+static bool alertRingtonePreviewChanged = false;
+static bool alertRingtoneDropdownInitializing = false;
 #if defined(USE_I2S_BUZZER)
 static constexpr uint8_t defaultAlertVolume = 20;
 static uint8_t alertVolume = defaultAlertVolume;
+static uint8_t alertRingtoneDialogOriginalVolume = defaultAlertVolume;
+#endif
+
+static void copyRingtone(char destination[231], const char *source)
+{
+    const size_t length = std::min(std::strlen(source), static_cast<size_t>(230));
+    std::memcpy(destination, source, length);
+    destination[length] = '\0';
+}
+
+static const char *alertRingtoneForTone(uint8_t tone, char buffer[231])
+{
+    const char *rtttl = ringtone[tone].rtttl;
+#if defined(USE_I2S_BUZZER)
+    const char *colon = std::strchr(rtttl, ':');
+    if (!colon)
+        return rtttl;
+
+    const int length = std::snprintf(buffer, 231, "%.*s~v=%u%s", static_cast<int>(colon - rtttl), rtttl,
+                                     static_cast<unsigned>(alertVolume), colon);
+    return length >= 0 && length < 231 ? buffer : rtttl;
+#else
+    static_cast<void>(buffer);
+    return rtttl;
+#endif
+}
+
+#if defined(USE_I2S_BUZZER)
 static lv_obj_t *alertVolumeSlider = nullptr;
 static lv_obj_t *alertVolumeLabel = nullptr;
 
@@ -85,20 +117,10 @@ static void updateAlertVolumeLabel(lv_obj_t *label, int volume)
     lv_label_set_text(label, text);
 }
 
-static void sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t nodeId)
+static bool sendAlertRingtone(ViewController *controller, uint8_t tone, uint32_t nodeId)
 {
-    const char *rtttl = ringtone[tone].rtttl;
-    const char *colon = std::strchr(rtttl, ':');
-    if (!colon) {
-        controller->sendConfig(rtttl, nodeId);
-        return;
-    }
-
     char ringtoneWithVolume[231];
-    const int length = std::snprintf(ringtoneWithVolume, sizeof(ringtoneWithVolume), "%.*s~v=%u%s",
-                                     static_cast<int>(colon - rtttl), rtttl, static_cast<unsigned>(alertVolume), colon);
-    controller->sendConfig(length >= 0 && static_cast<size_t>(length) < sizeof(ringtoneWithVolume) ? ringtoneWithVolume : rtttl,
-                           nodeId);
+    return controller->sendConfig(alertRingtoneForTone(tone, ringtoneWithVolume), nodeId);
 }
 #endif
 static lv_obj_t *keyboardBacklightLabel = nullptr;
@@ -3743,6 +3765,28 @@ void TFTView_320x240::ui_events_init(void)
     // dropdown
     lv_obj_add_event_cb(objects.settings_modem_preset_dropdown, ui_event_modem_preset_dropdown, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(objects.setup_region_dropdown, ui_event_setup_region_dropdown, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(
+        objects.settings_ringtone_dropdown,
+        [](lv_event_t *event) {
+            if (alertRingtoneDropdownInitializing || THIS->activeSettings != eAlertBuzzer)
+                return;
+
+            const int tone = lv_dropdown_get_selected(lv_event_get_target(event)) + 1;
+            if (tone < 1 || tone >= numRingtones)
+                return;
+#if defined(USE_I2S_BUZZER)
+            if (alertVolumeSlider)
+                alertVolume = static_cast<uint8_t>(lv_slider_get_value(alertVolumeSlider));
+#endif
+            char ringtoneBuffer[231];
+            const char *rtttl = alertRingtoneForTone(static_cast<uint8_t>(tone), ringtoneBuffer);
+            if (THIS->controller->sendConfig(rtttl, THIS->ownNode)) {
+                copyRingtone(configuredRingtone, rtttl);
+                alertRingtonePreviewChanged = true;
+                THIS->controller->playRingtone(THIS->ownNode);
+            }
+        },
+        LV_EVENT_VALUE_CHANGED, nullptr);
 
     // OK / Cancel widget for basic settings dialog
     lv_obj_add_event_cb(objects.obj2__ok_button_w, ui_event_ok, LV_EVENT_CLICKED, 0);
@@ -5708,7 +5752,27 @@ void TFTView_320x240::ui_event_alert_button(lv_event_t *e)
             }
         }
 
+        uint8_t fallbackTone = static_cast<uint8_t>(THIS->db.uiConfig.ring_tone_id);
+        if (fallbackTone >= numRingtones)
+            fallbackTone = 1;
+#if !defined(USE_I2S_BUZZER)
+        const auto &notification = THIS->db.module_config.external_notification;
+        if (!notification.enabled || !notification.alert_message_buzzer)
+            fallbackTone = 0;
+#endif
+        if (configuredRingtone[0]) {
+            copyRingtone(alertRingtoneDialogOriginal, configuredRingtone);
+        } else {
+            char ringtoneBuffer[231];
+            copyRingtone(alertRingtoneDialogOriginal, alertRingtoneForTone(fallbackTone, ringtoneBuffer));
+        }
+        alertRingtonePreviewChanged = false;
+#if defined(USE_I2S_BUZZER)
+        alertRingtoneDialogOriginalVolume = alertVolume;
+#endif
+        alertRingtoneDropdownInitializing = true;
         lv_dropdown_set_selected(objects.settings_ringtone_dropdown, THIS->db.uiConfig.ring_tone_id - 1);
+        alertRingtoneDropdownInitializing = false;
 #if defined(USE_I2S_BUZZER)
 #if defined(HAS_DRV2605)
         constexpr int alertVolumeLabelY = 95;
@@ -8398,12 +8462,20 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
             // the banner setting is not part of this dialog and stays untouched
             THIS->db.uiConfig.alert_enabled = alert_message;
             THIS->db.uiConfig.ring_tone_id = tone;
+            char ringtoneBuffer[231];
+            const char *savedRtttl;
 #if defined(USE_I2S_BUZZER)
             alertVolume = static_cast<uint8_t>(lv_slider_get_value(alertVolumeSlider));
-            sendAlertRingtone(THIS->controller, static_cast<uint8_t>(tone), THIS->ownNode);
+            savedRtttl = alertRingtoneForTone(static_cast<uint8_t>(tone), ringtoneBuffer);
+            const bool ringtoneSaved = sendAlertRingtone(THIS->controller, static_cast<uint8_t>(tone), THIS->ownNode);
 #else
-            THIS->controller->sendConfig(ringtone[alert_message ? tone : 0].rtttl, THIS->ownNode);
+            const uint8_t savedTone = static_cast<uint8_t>(alert_message ? tone : 0);
+            savedRtttl = alertRingtoneForTone(savedTone, ringtoneBuffer);
+            const bool ringtoneSaved = THIS->controller->sendConfig(savedRtttl, THIS->ownNode);
 #endif
+            if (ringtoneSaved)
+                copyRingtone(configuredRingtone, savedRtttl);
+            alertRingtonePreviewChanged = false;
             THIS->setBellText(THIS->db.uiConfig.banner_enabled, THIS->db.uiConfig.alert_enabled);
             THIS->controller->storeUIConfig(THIS->db.uiConfig);
 
@@ -8604,6 +8676,13 @@ void TFTView_320x240::ui_event_cancel(lv_event_t *e)
             break;
         }
         case TFTView_320x240::eAlertBuzzer: {
+            if (alertRingtonePreviewChanged &&
+                THIS->controller->sendConfig(alertRingtoneDialogOriginal, THIS->ownNode))
+                copyRingtone(configuredRingtone, alertRingtoneDialogOriginal);
+            alertRingtonePreviewChanged = false;
+#if defined(USE_I2S_BUZZER)
+            alertVolume = alertRingtoneDialogOriginalVolume;
+#endif
             lv_obj_add_flag(objects.settings_alert_buzzer_panel, LV_OBJ_FLAG_HIDDEN);
             lv_group_focus_obj(objects.basic_settings_alert_button);
             break;
@@ -10556,6 +10635,8 @@ void TFTView_320x240::updateExtNotificationModule(const meshtastic_ModuleConfig_
 
 void TFTView_320x240::updateRingtone(const char rtttl[231])
 {
+    if (!alertRingtonePreviewChanged)
+        copyRingtone(configuredRingtone, rtttl);
 #if defined(USE_I2S_BUZZER)
     alertVolume = defaultAlertVolume;
     if (const char *volumeMarker = std::strstr(rtttl, "~v=")) {
@@ -10578,10 +10659,12 @@ void TFTView_320x240::updateRingtone(const char rtttl[231])
             break;
         }
     }
-    if (rtIndex != 0)
-        db.uiConfig.ring_tone_id = rtIndex;
-    if (db.uiConfig.ring_tone_id == 0)
-        db.uiConfig.ring_tone_id = 1;
+    if (activeSettings != eAlertBuzzer) {
+        if (rtIndex != 0)
+            db.uiConfig.ring_tone_id = rtIndex;
+        if (db.uiConfig.ring_tone_id == 0)
+            db.uiConfig.ring_tone_id = 1;
+    }
 
     // update home panel bell text
     setBellText(db.uiConfig.banner_enabled, db.uiConfig.alert_enabled);
