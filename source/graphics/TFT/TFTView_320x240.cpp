@@ -48,8 +48,7 @@
 #include "input/I2CKeyboardInputDriver.h"
 #endif
 #if defined(INPUTDRIVER_ROTARY_TYPE)
-extern void pagerSetActiveMenuButton(lv_obj_t *button);
-static void pagerApplyInsetFocus(lv_obj_t *obj);
+#include "graphics/view/TFT/PagerNavigation.h"
 #endif
 #include "util/About.h"
 #include "util/FileLoader.h"
@@ -1495,125 +1494,7 @@ static void pagerScreenTimeoutSliderInput(lv_event_t *event)
     lv_event_stop_processing(event);
 }
 
-static bool pagerHasScrollableChatAncestor(lv_obj_t *obj)
-{
-    for (lv_obj_t *parent = lv_obj_get_parent(obj); parent && parent != objects.messages_panel;
-         parent = lv_obj_get_parent(parent)) {
-        if (lv_obj_has_flag(parent, LV_OBJ_FLAG_SCROLLABLE))
-            return true;
-    }
-    return false;
-}
 
-static lv_obj_t *pagerActiveChat()
-{
-    if (!objects.messages_panel || lv_obj_has_flag(objects.messages_panel, LV_OBJ_FLAG_HIDDEN) ||
-        (objects.quick_chat_tab_view && !lv_obj_has_flag(objects.quick_chat_tab_view, LV_OBJ_FLAG_HIDDEN)) ||
-        (objects.keyboard && !lv_obj_has_flag(objects.keyboard, LV_OBJ_FLAG_HIDDEN)))
-        return nullptr;
-
-    for (uint32_t i = 0; i < lv_obj_get_child_count(objects.messages_panel); ++i) {
-        lv_obj_t *child = lv_obj_get_child(objects.messages_panel, i);
-        if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(child, LV_OBJ_FLAG_SCROLLABLE))
-            return child;
-    }
-    return nullptr;
-}
-
-static void pagerChatFocused(lv_event_t *event)
-{
-    lv_obj_t *target = static_cast<lv_obj_t *>(lv_event_get_target(event));
-    lv_group_t *group = target ? lv_obj_get_group(target) : nullptr;
-    if (group && pagerActiveChat())
-        lv_group_set_editing(group, true);
-}
-
-static void pagerChatKey(lv_event_t *event)
-{
-    lv_indev_t *indev = lv_indev_active();
-    if (!indev || lv_indev_get_type(indev) != LV_INDEV_TYPE_ENCODER)
-        return;
-
-    const uint32_t key = lv_event_get_key(event);
-    if (key != LV_KEY_RIGHT && key != LV_KEY_LEFT)
-        return;
-
-    lv_obj_t *chat = pagerActiveChat();
-    if (!chat)
-        return;
-
-    int32_t lineHeight = 16;
-    if (lv_obj_get_child_count(chat)) {
-        lv_obj_t *bubble = lv_obj_get_child(chat, 0);
-        lv_obj_t *label = bubble && lv_obj_get_child_count(bubble) ? lv_obj_get_child(bubble, 0) : nullptr;
-        if (label && lv_obj_get_child_count(label))
-            label = lv_obj_get_child(label, 0);
-        if (label) {
-            const lv_font_t *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
-            if (font)
-                lineHeight = lv_font_get_line_height(font);
-        }
-    }
-
-    lv_obj_scroll_by_bounded(chat, 0, key == LV_KEY_RIGHT ? -lineHeight : lineHeight, LV_ANIM_OFF);
-    lv_event_stop_processing(event);
-}
-
-static void pagerSyncChatEncoderMode()
-{
-    static bool chatEncoderMode = false;
-    lv_obj_t *input = objects.message_input_area;
-    lv_group_t *group = input ? lv_obj_get_group(input) : nullptr;
-    if (!group)
-        return;
-
-    lv_obj_t *chat = pagerActiveChat();
-    lv_obj_t *focused = lv_group_get_focused(group);
-    bool chatFocus = focused == input;
-    for (lv_obj_t *parent = focused; chat && parent; parent = lv_obj_get_parent(parent)) {
-        if (parent == chat) {
-            chatFocus = true;
-            break;
-        }
-    }
-    if (chat && chatFocus) {
-        lv_group_set_editing(group, true);
-        chatEncoderMode = true;
-    } else if (chatEncoderMode) {
-        lv_group_set_editing(group, false);
-        chatEncoderMode = false;
-    }
-}
-
-static lv_obj_tree_walk_res_t pagerInstallChatScrollOnFocus(lv_obj_t *obj, void *);
-
-static void pagerChatChildCreated(lv_event_t *event)
-{
-    auto *child = static_cast<lv_obj_t *>(lv_event_get_param(event));
-    if (child)
-        lv_obj_tree_walk(child, pagerInstallChatScrollOnFocus, nullptr);
-}
-
-static lv_obj_tree_walk_res_t pagerInstallChatScrollOnFocus(lv_obj_t *obj, void *)
-{
-    if (!obj)
-        return LV_OBJ_TREE_WALK_NEXT;
-
-    if (lv_obj_check_type(obj, &lv_label_class) && pagerHasScrollableChatAncestor(obj)) {
-        lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-        lv_obj_add_event_cb(obj, pagerChatFocused, LV_EVENT_FOCUSED, nullptr);
-        lv_obj_add_event_cb(obj, pagerChatKey, LV_EVENT_KEY, nullptr);
-    } else {
-        lv_obj_add_event_cb(obj, pagerChatChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
-    }
-    return LV_OBJ_TREE_WALK_NEXT;
-}
-
-static void pagerEnableChatScrollOnFocus()
-{
-    if (objects.messages_panel)
-        lv_obj_tree_walk(objects.messages_panel, pagerInstallChatScrollOnFocus, nullptr);
-}
 #endif
 
 #if defined(_WIN32)
@@ -2484,9 +2365,7 @@ void TFTView_320x240::init_screens(void)
     ui_events_init();
 #if defined(T_LORA_PAGER)
     pagerApplySettingsLayout();
-    lv_obj_add_event_cb(objects.message_input_area, pagerChatFocused, LV_EVENT_FOCUSED, nullptr);
-    lv_obj_add_event_cb(objects.message_input_area, pagerChatKey, LV_EVENT_KEY, nullptr);
-    pagerEnableChatScrollOnFocus();
+    pagerInstallChatNavigation();
 #endif
 #if !defined(T_DECK)
     lv_obj_t *settingsFlexPanels[] = {
@@ -2941,151 +2820,12 @@ void TFTView_320x240::enterProgrammingMode(void)
  * @brief fix quirks in the generated ui
  *
  */
-#if defined(INPUTDRIVER_ROTARY_TYPE)
-static void pagerNodeFocusEvent(lv_event_t *e)
-{
-    lv_obj_t *row = lv_obj_get_parent(lv_event_get_target_obj(e));
-    if (!row)
-        return;
-    if (lv_event_get_code(e) == LV_EVENT_FOCUSED)
-        lv_obj_add_state(row, LV_STATE_FOCUS_KEY);
-    else
-        lv_obj_remove_state(row, LV_STATE_FOCUS_KEY);
-}
-
-static void pagerApplyInsetFocus(lv_obj_t *obj)
-{
-    if (!obj)
-        return;
-    if (obj == objects.boot_logo_button) {
-        const lv_style_selector_t focusSelectors[] = {
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED | (lv_style_selector_t)LV_STATE_FOCUS_KEY};
-        for (lv_style_selector_t selector : focusSelectors) {
-            lv_obj_set_style_outline_width(obj, 0, selector);
-            lv_obj_set_style_border_width(obj, 0, selector);
-        }
-    } else if (obj == objects.bluetooth_button) {
-        const lv_style_selector_t markSelectors[] = {
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_DEFAULT,
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
-            (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_PRESSED};
-        for (lv_style_selector_t selector : markSelectors) {
-            lv_obj_set_style_outline_width(obj, 0, selector);
-            lv_obj_set_style_border_width(obj, 0, selector);
-        }
-    } else if (lv_obj_check_type(obj, &lv_buttonmatrix_class)) {
-        const lv_style_selector_t focus = (lv_style_selector_t)LV_PART_ITEMS | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
-        lv_obj_set_style_outline_width(obj, 0, focus);
-        lv_obj_set_style_border_width(obj, 2, focus);
-        lv_obj_set_style_border_color(obj, lv_color_hex(0xaafbff), focus);
-    } else if (lv_obj_check_type(obj, &lv_button_class) && lv_obj_get_parent(obj) &&
-               lv_obj_get_parent(lv_obj_get_parent(obj)) == objects.nodes_panel) {
-        const lv_style_selector_t focus = (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
-        const lv_style_selector_t pressed = (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_PRESSED;
-        lv_obj_t *row = lv_obj_get_parent(obj);
-        lv_obj_set_style_border_width(obj, 0, focus);
-        lv_obj_set_style_outline_width(obj, 0, focus);
-        lv_obj_set_style_border_width(row, 2, focus);
-        lv_obj_set_style_border_color(row, lv_color_hex(0xaafbff), focus);
-        lv_obj_add_event_cb(obj, pagerNodeFocusEvent, LV_EVENT_FOCUSED, nullptr);
-        lv_obj_add_event_cb(obj, pagerNodeFocusEvent, LV_EVENT_DEFOCUSED, nullptr);
-        lv_obj_set_style_transform_width(obj, 0, pressed);
-        lv_obj_set_style_transform_height(obj, 0, pressed);
-    } else if (lv_obj_check_type(obj, &lv_button_class) || lv_obj_check_type(obj, &lv_imagebutton_class) ||
-               lv_obj_check_type(obj, &lv_textarea_class) || lv_obj_check_type(obj, &lv_dropdown_class) ||
-               lv_obj_check_type(obj, &lv_switch_class) || lv_obj_check_type(obj, &lv_checkbox_class)) {
-        const lv_style_selector_t focus = (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
-        lv_obj_set_style_outline_width(obj, 0, focus);
-        lv_obj_set_style_border_width(obj, 2, focus);
-        lv_obj_set_style_border_color(obj, lv_color_hex(0xaafbff), focus);
-    } else if (lv_obj_check_type(obj, &lv_slider_class)) {
-        const lv_style_selector_t focus = (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
-        const lv_style_selector_t indicator = (lv_style_selector_t)LV_PART_INDICATOR |
-                                              (lv_style_selector_t)LV_STATE_FOCUS_KEY;
-        const lv_style_selector_t knobFocus = (lv_style_selector_t)LV_PART_KNOB | (lv_style_selector_t)LV_STATE_FOCUS_KEY;
-        lv_obj_set_style_outline_width(obj, 0, focus);
-        lv_obj_set_style_border_color(obj, lv_color_hex(0x00e5ff), focus);
-        lv_obj_set_style_bg_color(obj, lv_color_hex(0x00e5ff), indicator);
-        lv_obj_set_style_bg_grad_color(obj, lv_color_hex(0x00e5ff), indicator);
-        lv_obj_set_style_bg_color(obj, lv_color_hex(0x00e5ff), knobFocus);
-    }
-}
-
-static void pagerScrollPanelKey(lv_event_t *e)
-{
-    const void *param = lv_event_get_param(e);
-    lv_obj_t *target = static_cast<lv_obj_t *>(lv_event_get_target(e));
-    if (!param || !target || lv_obj_check_type(target, &lv_textarea_class))
-        return;
-
-    const uint32_t key = *static_cast<const uint32_t *>(param);
-    lv_obj_t *panel = target;
-    while (panel && panel != objects.settings_about_panel && panel != objects.tools_statistics_panel &&
-           panel != objects.tools_packet_log_panel)
-        panel = lv_obj_get_parent(panel);
-    if (!panel)
-        return;
-
-    if (key == LV_KEY_DOWN)
-        lv_obj_scroll_by_bounded(panel, 0, -80, LV_ANIM_ON);
-    else if (key == LV_KEY_UP)
-        lv_obj_scroll_by_bounded(panel, 0, 80, LV_ANIM_ON);
-    else if (key == LV_KEY_ESC || key == LV_KEY_LEFT)
-        lv_obj_send_event(objects.settings_button, LV_EVENT_CLICKED, nullptr);
-    else
-        return;
-    lv_event_stop_processing(e);
-}
-
-static lv_obj_tree_walk_res_t pagerApplyInsetFocusWalk(lv_obj_t *obj, void *)
-{
-    pagerApplyInsetFocus(obj);
-    if (obj)
-        lv_obj_add_event_cb(obj, pagerScrollPanelKey, LV_EVENT_KEY, nullptr);
-    return LV_OBJ_TREE_WALK_NEXT;
-}
-
-static void pagerApplyInsetFocusChildCreated(lv_event_t *e)
-{
-    lv_obj_t *obj = static_cast<lv_obj_t *>(lv_event_get_param(e));
-    pagerApplyInsetFocus(obj);
-    if (obj)
-        lv_obj_add_event_cb(obj, pagerScrollPanelKey, LV_EVENT_KEY, nullptr);
-}
-
-static lv_obj_tree_walk_res_t pagerApplyScrollOnFocusWalk(lv_obj_t *obj, void *data)
-{
-    lv_group_t *group = static_cast<lv_group_t *>(data);
-    if (obj && group && lv_obj_get_group(obj) == group)
-        lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-    return LV_OBJ_TREE_WALK_NEXT;
-}
-
-static void pagerApplyScrollOnFocus(lv_obj_t *panel)
-{
-    lv_group_t *group = lv_group_get_default();
-    if (panel && group)
-        lv_obj_tree_walk(panel, pagerApplyScrollOnFocusWalk, group);
-}
-
-#endif
-
 void TFTView_320x240::apply_hotfix(void)
 {
 #if defined(INPUTDRIVER_ROTARY_TYPE)
     lv_obj_set_style_flex_flow(objects.home_container, LV_FLEX_FLOW_ROW_WRAP, LV_PART_MAIN | LV_STATE_FOCUSED);
     lv_obj_set_style_flex_cross_place(objects.home_container, LV_FLEX_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_FOCUSED);
-    lv_obj_t *pagerFocusScreens[] = {objects.main_screen, objects.boot_screen, objects.blank_screen,
-                                      objects.lock_screen, objects.calibration_screen};
-    for (lv_obj_t *screen : pagerFocusScreens) {
-        if (screen) {
-            lv_obj_tree_walk(screen, pagerApplyInsetFocusWalk, nullptr);
-            lv_obj_add_event_cb(screen, pagerApplyInsetFocusChildCreated, LV_EVENT_CHILD_CREATED, nullptr);
-        }
-    }
+    pagerInstallFocusStyles();
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_FOCUSED);
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_FOCUS_KEY);
     lv_obj_remove_state(objects.boot_logo_button, LV_STATE_PRESSED);

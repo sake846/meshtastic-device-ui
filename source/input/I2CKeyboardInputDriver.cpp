@@ -16,9 +16,7 @@
 #include <utility>
 
 #if defined(INPUTDRIVER_ROTARY_TYPE)
-extern bool pagerFocusChatInputFromKeyboard(lv_group_t *group);
-extern bool pagerChatMessageFocused(lv_group_t *group);
-extern void pagerSetMessageUnitScrollIndicator(bool active);
+#include "graphics/view/TFT/PagerNavigation.h"
 #endif
 
 // for use with input policy processing
@@ -353,7 +351,6 @@ void TLoraPagerKeyboardInputDriver::readKeyboard(uint8_t address, lv_indev_t *in
             }
             if (back) {
 #if defined(INPUTDRIVER_ROTARY_TYPE)
-                extern bool pagerHandleBack(lv_indev_t *indev);
                 if (pagerHandleBack(indev))
                     continue;
 #endif
