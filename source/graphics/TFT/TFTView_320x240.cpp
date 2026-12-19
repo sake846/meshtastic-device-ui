@@ -2327,11 +2327,6 @@ static void pagerApplyScrollOnFocus(lv_obj_t *panel)
 
 void TFTView_320x240::apply_hotfix(void)
 {
-#if defined(T_LORA_PAGER)
-    for (lv_obj_t *button : {objects.home_button, objects.nodes_button, objects.groups_button,
-                             objects.messages_button, objects.map_button, objects.settings_button})
-        lv_obj_set_style_border_side(button, LV_BORDER_SIDE_NONE, LV_PART_MAIN | LV_STATE_DEFAULT);
-#endif
 #if defined(INPUTDRIVER_ROTARY_TYPE)
     lv_obj_set_style_flex_flow(objects.home_container, LV_FLEX_FLOW_ROW_WRAP, LV_PART_MAIN | LV_STATE_FOCUSED);
     lv_obj_set_style_flex_cross_place(objects.home_container, LV_FLEX_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_FOCUSED);
@@ -2530,6 +2525,12 @@ void TFTView_320x240::apply_hotfix(void)
         for (lv_obj_t *icon : compactNavigationIcons)
             lv_obj_set_size(icon, 32, 32);
     }
+    bool compactPagerNavigation = false;
+#if defined(T_LORA_PAGER)
+    compactPagerNavigation = h == 480 && v == 222;
+    if (compactPagerNavigation)
+        lv_obj_set_width(objects.button_panel, (h * 8) / 100);
+#endif
 
     NavigationPanelLayout::configure(objects.button_panel,
                                      {objects.home_button, objects.nodes_button, objects.groups_button, objects.messages_button,
@@ -2538,10 +2539,12 @@ void TFTView_320x240::apply_hotfix(void)
 
     // On wide displays the button bar stops growing at its max width while the generated panels still start at 12%,
     // leaving a black stripe in between. Move every 12%-anchored panel onto the bar and grow it back to its right edge.
-    if (h > 480) {
+    if (h > 480 || compactPagerNavigation) {
         int32_t generatedX = (int32_t)(h * 12) / 100;
         int32_t barWidth = LV_CLAMP(lv_obj_get_style_min_width(objects.button_panel, LV_PART_MAIN), generatedX,
                                     lv_obj_get_style_max_width(objects.button_panel, LV_PART_MAIN));
+        if (compactPagerNavigation)
+            barWidth = (h * 8) / 100;
         uint32_t childCount = lv_obj_get_child_count(objects.main_screen);
         for (uint32_t i = 0; i < childCount; i++) {
             lv_obj_t *panel = lv_obj_get_child(objects.main_screen, i);
