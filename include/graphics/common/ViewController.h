@@ -111,6 +111,7 @@ class ViewController
     bool handleFromRadio(const meshtastic_FromRadio &from);
     // handle meshPacket
     bool packetReceived(const meshtastic_MeshPacket &p);
+    void flushPendingQzssMessages(bool complete);
 
     MeshtasticView *view;
     LogRotate log;

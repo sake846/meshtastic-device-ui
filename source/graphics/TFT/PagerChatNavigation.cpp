@@ -148,14 +148,17 @@ static void pagerScrollChatByMessage(lv_group_t *group, lv_obj_t *chat, int16_t 
         return;
 
     const bool inputFocused = lv_group_get_focused(group) == objects.message_input_area;
-    int32_t currentIndex = pagerChatBubbleIndex(chat, lv_group_get_focused(group));
+    const int32_t lastIndex = static_cast<int32_t>(count) - 1;
+    if (inputFocused && diff > 0)
+        return;
+
+    int32_t currentIndex = inputFocused ? lastIndex + 1 : pagerChatBubbleIndex(chat, lv_group_get_focused(group));
     if (currentIndex < 0)
         currentIndex = pagerChatBubbleIndex(chat, pagerCenteredChatBubble(chat));
     if (currentIndex < 0)
         return;
 
     const int32_t direction = diff > 0 ? 1 : -1;
-    const int32_t lastIndex = static_cast<int32_t>(count) - 1;
     int32_t steps = diff > 0 ? diff : -static_cast<int32_t>(diff);
     while (steps-- > 0) {
         if (direction < 0 && currentIndex == 0) {

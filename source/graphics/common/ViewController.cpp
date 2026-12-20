@@ -23,6 +23,7 @@ constexpr const char *logDir = "/messages";
 
 namespace {
 constexpr uint32_t duplicateMessageWindowSeconds = 60 * 60;
+constexpr uint32_t qzssMultipartTimeoutMs = 20000;
 
 uint64_t messageFingerprint(const LogMessageEnv &message)
 {
@@ -92,6 +93,7 @@ bool isQzssChatMessageComplete(const uint8_t *text, size_t size)
 struct PendingQzssChatMessage {
     std::unique_ptr<LogMessageEnv> message;
     uint32_t receivedAt;
+    uint32_t lastPartAtMs;
 };
 
 std::vector<PendingQzssChatMessage> pendingQzssChatMessages;
@@ -172,6 +174,11 @@ void ViewController::runOnce(void)
             client->task_handler();
         }
     }
+
+    if (!pendingQzssChatMessages.empty() &&
+        static_cast<uint32_t>(millis() - pendingQzssChatMessages.back().lastPartAtMs) >= qzssMultipartTimeoutMs)
+        flushPendingQzssMessages(false);
+
     if (messagesRestored)
         messageLog.start();
 }
@@ -1049,6 +1056,30 @@ bool ViewController::handleFromRadio(const meshtastic_FromRadio &from)
     return true;
 }
 
+void ViewController::flushPendingQzssMessages(bool complete)
+{
+    if (pendingQzssChatMessages.empty())
+        return;
+
+    bool allDuplicate = true;
+    for (const auto &entry : pendingQzssChatMessages) {
+        if (!isRecentDuplicate(*entry.message, entry.receivedAt))
+            allDuplicate = false;
+    }
+
+    if (!complete || !allDuplicate) {
+        for (auto &entry : pendingQzssChatMessages) {
+            LogMessageEnv &message = *entry.message;
+            char text[messagePayloadSize + 1] = {};
+            std::memcpy(text, message.bytes, message._size);
+            view->newMessage(message.from, message.to, message.ch, text, entry.receivedAt);
+            if (!messageLog.append(std::move(entry.message)))
+                ILOG_ERROR("Message log is shutting down; incoming QZSS message not persisted");
+        }
+    }
+    pendingQzssChatMessages.clear();
+}
+
 bool ViewController::packetReceived(const meshtastic_MeshPacket &p)
 {
     ILOG_DEBUG("received packet from 0x%08x to=0x%08x id=0x%08x ch=%u port=%u payload=%u hop=%u/%u", p.from, p.to, p.id,
@@ -1068,28 +1099,6 @@ bool ViewController::packetReceived(const meshtastic_MeshPacket &p)
     uint32_t receivedAt = client ? client->resolvePacketRxTime(p) : (p.has_rx_time ? p.rx_time : 0);
     view->updateLastHeard(p.from, receivedAt);
 
-    const auto flushPendingQzssMessages = [this](bool complete) {
-        if (pendingQzssChatMessages.empty())
-            return;
-
-        bool allDuplicate = true;
-        for (const auto &entry : pendingQzssChatMessages) {
-            if (!isRecentDuplicate(*entry.message, entry.receivedAt))
-                allDuplicate = false;
-        }
-
-        if (!complete || !allDuplicate) {
-            for (auto &entry : pendingQzssChatMessages) {
-                LogMessageEnv &message = *entry.message;
-                char text[messagePayloadSize + 1] = {};
-                std::memcpy(text, message.bytes, message._size);
-                view->newMessage(message.from, message.to, message.ch, text, entry.receivedAt);
-                if (!messageLog.append(std::move(entry.message)))
-                    ILOG_ERROR("Message log is shutting down; incoming QZSS message not persisted");
-            }
-        }
-        pendingQzssChatMessages.clear();
-    };
 
     if (p.decoded.portnum != meshtastic_PortNum_TEXT_MESSAGE_APP)
         flushPendingQzssMessages(false);
@@ -1141,7 +1150,7 @@ bool ViewController::packetReceived(const meshtastic_MeshPacket &p)
             (pendingQzssChatMessages.front().message->from != p.from || pendingQzssChatMessages.front().message->ch != p.channel))
             flushPendingQzssMessages(false);
 
-        pendingQzssChatMessages.push_back({std::move(message), receivedAt});
+        pendingQzssChatMessages.push_back({std::move(message), receivedAt, millis()});
         if (isQzssChatMessageComplete(p.decoded.payload.bytes, p.decoded.payload.size))
             flushPendingQzssMessages(true);
         break;
