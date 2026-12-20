@@ -314,6 +314,24 @@ static void setSidebarFocusBorderSide(lv_obj_t *button, lv_border_side_t side)
 }
 #endif
 
+#if defined(INPUTDRIVER_ROTARY_TYPE) && defined(T_LORA_PAGER)
+static void setPagerSidebarFocusStyle(lv_obj_t *button, bool active)
+{
+    const lv_style_selector_t selectors[] = {
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED | (lv_style_selector_t)LV_STATE_FOCUS_KEY};
+    for (lv_style_selector_t selector : selectors) {
+        lv_obj_set_style_border_side(button, active ? LV_BORDER_SIDE_RIGHT : LV_BORDER_SIDE_FULL, selector);
+        lv_obj_set_style_border_width(button, active ? 3 : 2, selector);
+        lv_obj_set_style_border_color(button, active ? colorMesh : lv_color_hex(0xaafbff), selector);
+        lv_obj_set_style_outline_width(button, active ? 2 : 0, selector);
+        lv_obj_set_style_outline_color(button, lv_color_hex(0xaafbff), selector);
+        lv_obj_set_style_outline_pad(button, 0, selector);
+    }
+}
+#endif
+
 enum ScrollDirection {
     scrollDownLeft = 1,
     scrollDown = 2,
@@ -1271,6 +1289,9 @@ void TFTView_320x240::restoreActivePanelFocus(void)
 void TFTView_320x240::showActivePanel(lv_obj_t *b, lv_obj_t *p, lv_obj_t *tp)
 {
     if (activeButton) {
+#if defined(INPUTDRIVER_ROTARY_TYPE) && defined(T_LORA_PAGER)
+        setPagerSidebarFocusStyle(activeButton, false);
+#endif
 #if defined(INPUTDRIVER_ROTARY_TYPE) && !defined(T_LORA_PAGER)
         setSidebarFocusBorderSide(activeButton, LV_BORDER_SIDE_NONE);
 #endif
@@ -1282,6 +1303,9 @@ void TFTView_320x240::showActivePanel(lv_obj_t *b, lv_obj_t *p, lv_obj_t *tp)
     lv_obj_set_style_border_width(b, 3, LV_PART_MAIN);
     lv_obj_set_style_bg_image_recolor(b, colorMesh, LV_PART_MAIN);
     lv_obj_set_style_bg_image_recolor_opa(b, 255, LV_PART_MAIN);
+#if defined(INPUTDRIVER_ROTARY_TYPE) && defined(T_LORA_PAGER)
+    setPagerSidebarFocusStyle(b, true);
+#endif
 #if defined(INPUTDRIVER_ROTARY_TYPE) && !defined(T_LORA_PAGER)
     setSidebarFocusBorderSide(b, LV_BORDER_SIDE_LEFT);
 #endif
