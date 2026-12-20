@@ -55,6 +55,8 @@ static lv_obj_t *pagerChatBubbleLabel(lv_group_t *group, lv_obj_t *bubble)
     return label;
 }
 
+static void pagerCenterChatBubble(lv_obj_t *chat, lv_obj_t *bubble);
+
 static bool pagerFocusChatBubbleWithoutScrolling(lv_group_t *group, lv_obj_t *bubble)
 {
     lv_obj_t *label = pagerChatBubbleLabel(group, bubble);
@@ -66,7 +68,13 @@ static bool pagerFocusChatBubbleWithoutScrolling(lv_group_t *group, lv_obj_t *bu
     lv_group_focus_obj(label);
     if (scrollOnFocus)
         lv_obj_add_flag(label, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-    return lv_group_get_focused(group) == label;
+    const bool focused = lv_group_get_focused(group) == label;
+    if (focused) {
+        lv_obj_t *chat = lv_obj_get_parent(bubble);
+        pagerCenterChatBubble(chat, bubble);
+        lv_obj_scroll_to_view(bubble, LV_ANIM_OFF);
+    }
+    return focused;
 }
 
 static lv_obj_t *pagerCenteredChatBubble(lv_obj_t *chat)
