@@ -302,6 +302,18 @@ constexpr lv_color_t colorMidGray = LV_COLOR_HEX(0x808080);
 constexpr lv_color_t colorDarkGray = LV_COLOR_HEX(0x303030);
 constexpr lv_color_t colorMesh = LV_COLOR_HEX(0x67ea94);
 
+#if defined(INPUTDRIVER_ROTARY_TYPE) && !defined(T_LORA_PAGER)
+static void setSidebarFocusBorderSide(lv_obj_t *button, lv_border_side_t side)
+{
+    const lv_style_selector_t selectors[] = {
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED,
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUS_KEY,
+        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_FOCUSED | (lv_style_selector_t)LV_STATE_FOCUS_KEY};
+    for (lv_style_selector_t selector : selectors)
+        lv_obj_set_style_border_side(button, side, selector);
+}
+#endif
+
 enum ScrollDirection {
     scrollDownLeft = 1,
     scrollDown = 2,
@@ -1259,6 +1271,9 @@ void TFTView_320x240::restoreActivePanelFocus(void)
 void TFTView_320x240::showActivePanel(lv_obj_t *b, lv_obj_t *p, lv_obj_t *tp)
 {
     if (activeButton) {
+#if defined(INPUTDRIVER_ROTARY_TYPE) && !defined(T_LORA_PAGER)
+        setSidebarFocusBorderSide(activeButton, LV_BORDER_SIDE_NONE);
+#endif
         lv_obj_set_style_border_width(activeButton, 0, LV_PART_MAIN);
         if (Themes::get() == Themes::eDark)
             lv_obj_set_style_bg_image_recolor_opa(activeButton, 0, LV_PART_MAIN);
@@ -1267,6 +1282,9 @@ void TFTView_320x240::showActivePanel(lv_obj_t *b, lv_obj_t *p, lv_obj_t *tp)
     lv_obj_set_style_border_width(b, 3, LV_PART_MAIN);
     lv_obj_set_style_bg_image_recolor(b, colorMesh, LV_PART_MAIN);
     lv_obj_set_style_bg_image_recolor_opa(b, 255, LV_PART_MAIN);
+#if defined(INPUTDRIVER_ROTARY_TYPE) && !defined(T_LORA_PAGER)
+    setSidebarFocusBorderSide(b, LV_BORDER_SIDE_LEFT);
+#endif
 
     if (activePanel) {
         lv_obj_add_flag(activePanel, LV_OBJ_FLAG_HIDDEN);
