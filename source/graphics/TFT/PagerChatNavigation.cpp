@@ -131,34 +131,35 @@ static void pagerScrollChatByMessage(lv_group_t *group, lv_obj_t *chat, int16_t 
     if (currentIndex < 0)
         return;
 
+    const int32_t direction = diff > 0 ? 1 : -1;
     const int32_t lastIndex = static_cast<int32_t>(count) - 1;
-    const int32_t targetIndex = currentIndex + static_cast<int32_t>(diff);
-    if (targetIndex < 0) {
-        if (lv_obj_get_scroll_y(chat) > 0)
-            lv_obj_scroll_to_y(chat, 0, LV_ANIM_OFF);
-        if (focusBubble)
-            pagerFocusChatBubbleWithoutScrolling(group, lv_obj_get_child(chat, 0));
-        return;
-    }
-    if (targetIndex > lastIndex) {
-        if (lv_obj_get_scroll_bottom(chat) > 0) {
-            lv_obj_t *bubble = lv_obj_get_child(chat, count - 1);
-            pagerCenterChatBubble(chat, bubble);
-            if (focusBubble)
-                pagerFocusChatBubbleWithoutScrolling(group, bubble);
-        } else if (focusBubble) {
-            if (inputFocused)
-                pagerFocusChatBubbleWithoutScrolling(group, lv_obj_get_child(chat, count - 1));
-            else
-                pagerFocusChatInput(group);
+    int32_t steps = diff > 0 ? diff : -static_cast<int32_t>(diff);
+    while (steps-- > 0) {
+        if (direction < 0 && currentIndex == 0) {
+            if (lv_obj_get_scroll_y(chat) > 0)
+                lv_obj_scroll_to_y(chat, 0, LV_ANIM_OFF);
+            break;
         }
-        return;
+        if (direction > 0 && currentIndex == lastIndex) {
+            if (lv_obj_get_scroll_bottom(chat) > 0) {
+                pagerCenterChatBubble(chat, lv_obj_get_child(chat, count - 1));
+                break;
+            }
+            if (focusBubble) {
+                if (inputFocused)
+                    pagerFocusChatBubbleWithoutScrolling(group, lv_obj_get_child(chat, count - 1));
+                else
+                    pagerFocusChatInput(group);
+            }
+            return;
+        }
+
+        currentIndex += direction;
+        pagerCenterChatBubble(chat, lv_obj_get_child(chat, static_cast<uint32_t>(currentIndex)));
     }
 
-    lv_obj_t *bubble = lv_obj_get_child(chat, static_cast<uint32_t>(targetIndex));
-    pagerCenterChatBubble(chat, bubble);
     if (focusBubble)
-        pagerFocusChatBubbleWithoutScrolling(group, bubble);
+        pagerFocusChatBubbleWithoutScrolling(group, pagerCenteredChatBubble(chat));
 }
 
 bool pagerScrollChat(lv_group_t *group, int16_t diff)
@@ -197,7 +198,8 @@ bool pagerScrollChat(lv_group_t *group, int16_t diff)
             return true;
         const int32_t lastIndex = static_cast<int32_t>(count) - 1;
         if (focusedIndex >= 0 && focusedIndex < lastIndex) {
-            lv_obj_t *bubble = lv_obj_get_child(chat, static_cast<uint32_t>(focusedIndex + 1));
+            const int32_t targetIndex = focusedIndex + diff < lastIndex ? focusedIndex + diff : lastIndex;
+            lv_obj_t *bubble = lv_obj_get_child(chat, static_cast<uint32_t>(targetIndex));
             pagerCenterChatBubble(chat, bubble);
             pagerFocusChatBubbleWithoutScrolling(group, bubble);
         } else if (focusedIndex == lastIndex) {
@@ -223,7 +225,7 @@ bool pagerScrollChat(lv_group_t *group, int16_t diff)
         if (font)
             lineHeight = lv_font_get_line_height(font);
     }
-    lv_obj_scroll_by_bounded(chat, 0, -direction * lineHeight, LV_ANIM_OFF);
+    lv_obj_scroll_by_bounded(chat, 0, -static_cast<int32_t>(diff) * lineHeight, LV_ANIM_OFF);
     if (!inputFocused)
         pagerFocusChatBubbleWithoutScrolling(group, pagerCenteredChatBubble(chat));
     return true;
