@@ -7536,7 +7536,10 @@ void TFTView_320x240::ui_event_chat_history(lv_event_t *event)
             THIS->shiftChat(container, false);
     } else if (code == LV_EVENT_FOCUSED && lv_obj_get_parent(lv_obj_get_parent(target)) == container) {
         const int32_t index = lv_obj_get_index(lv_obj_get_parent(target));
-        if (index == 0 || index == lv_obj_get_child_count(container) - 1) {
+        const int32_t lastIndex = static_cast<int32_t>(lv_obj_get_child_count(container)) - 1;
+        const bool atTop = lv_obj_get_scroll_top(container) <= 0;
+        const bool atBottom = lv_obj_get_scroll_bottom(container) <= 0;
+        if ((index == 0 && atTop) || (index == lastIndex && atBottom)) {
             lv_async_call(
                 [](void *data) {
                     auto *chat = static_cast<lv_obj_t *>(data);
@@ -7548,7 +7551,10 @@ void TFTView_320x240::ui_event_chat_history(lv_event_t *event)
                         return;
                     auto *panel = lv_obj_get_parent(focused);
                     const int32_t focusedIndex = lv_obj_get_index(panel);
-                    if (focusedIndex == 0 || focusedIndex == lv_obj_get_child_count(chat) - 1)
+                    const int32_t lastIndex = static_cast<int32_t>(lv_obj_get_child_count(chat)) - 1;
+                    const bool atTop = lv_obj_get_scroll_top(chat) <= 0;
+                    const bool atBottom = lv_obj_get_scroll_bottom(chat) <= 0;
+                    if ((focusedIndex == 0 && atTop) || (focusedIndex == lastIndex && atBottom))
                         THIS->shiftChat(chat, focusedIndex == 0);
                 },
                 container);
