@@ -234,8 +234,11 @@ bool pagerScrollChat(lv_group_t *group, int16_t diff)
         return true;
     }
 
-    if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) <= 0)
+    if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) <= 0) {
+        if (inputFocused && direction < 0)
+            pagerFocusChatBubbleWithoutScrolling(group, pagerCenteredChatBubble(chat));
         return true;
+    }
 
     lv_obj_t *label = lv_group_get_focused(group);
     while (label && label != chat && !lv_obj_check_type(label, &lv_label_class))
@@ -252,7 +255,7 @@ bool pagerScrollChat(lv_group_t *group, int16_t diff)
             lineHeight = lv_font_get_line_height(font);
     }
     lv_obj_scroll_by_bounded(chat, 0, -static_cast<int32_t>(diff) * lineHeight, LV_ANIM_OFF);
-    if (!inputFocused)
+    if (!inputFocused || direction < 0)
         pagerFocusChatBubbleWithoutScrolling(group, pagerCenteredChatBubble(chat));
     return true;
 }
