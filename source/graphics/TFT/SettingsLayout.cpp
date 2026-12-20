@@ -99,7 +99,8 @@ void applySettingsSliderStyle(lv_obj_t *slider)
     bool compactSlider = false;
     for (lv_obj_t *parent = lv_obj_get_parent(slider); parent; parent = lv_obj_get_parent(parent)) {
         if (parent == objects.settings_brightness_panel || parent == objects.settings_screen_timeout_panel ||
-            parent == objects.settings_alert_buzzer_panel) {
+            parent == objects.settings_alert_buzzer_panel ||
+            parent == objects.settings_modem_preset_panel) {
             compactSlider = true;
             break;
         }
