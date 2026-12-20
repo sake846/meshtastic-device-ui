@@ -6,6 +6,9 @@
 #if defined(HAS_QZSS_DCR)
 #include "graphics/view/TFT/QzssSettingsPanel.h"
 #include "graphics/view/TFT/SettingsLayout.h"
+#if defined(T_LORA_PAGER)
+#include "graphics/view/TFT/PagerNavigation.h"
+#endif
 #include "util/ILog.h"
 #include "graphics/DeviceGUI.h"
 #include "lv_i18n.h"
@@ -170,6 +173,7 @@ void addQzssActionButtonStyle(lv_obj_t *button)
     lv_obj_set_style_radius(button, 7, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_clip_corner(button, true, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_add_flag(button, LV_OBJ_FLAG_EVENT_BUBBLE);
+    pagerApplyInsetFocus(button);
 #else
     add_style_settings_button_style(button);
 #endif
@@ -456,6 +460,9 @@ void addQzssSwitch(lv_obj_t *panel, const char *text, bool initialValue, bool *p
     lv_obj_set_size(toggle, 50, 25);
 #endif
     applySettingsSwitchStyle(toggle);
+#if defined(T_LORA_PAGER)
+    pagerApplyInsetFocus(toggle);
+#endif
     *pendingValue = initialValue;
     lv_obj_set_state(toggle, LV_STATE_CHECKED, *pendingValue);
     lv_obj_add_flag(toggle, LV_OBJ_FLAG_EVENT_BUBBLE);
