@@ -124,6 +124,7 @@ static void pagerScrollChatByMessage(lv_group_t *group, lv_obj_t *chat, int16_t 
     if (!count)
         return;
 
+    const bool inputFocused = lv_group_get_focused(group) == objects.message_input_area;
     const int32_t direction = diff > 0 ? 1 : -1;
     int32_t currentIndex = pagerChatBubbleIndex(chat, lv_group_get_focused(group));
     if (currentIndex < 0)
@@ -146,7 +147,10 @@ static void pagerScrollChatByMessage(lv_group_t *group, lv_obj_t *chat, int16_t 
             if (focusBubble)
                 pagerFocusChatBubbleWithoutScrolling(group, bubble);
         } else if (focusBubble) {
-            pagerFocusChatInput(group);
+            if (inputFocused)
+                pagerFocusChatBubbleWithoutScrolling(group, lv_obj_get_child(chat, count - 1));
+            else
+                pagerFocusChatInput(group);
         }
         return;
     }
@@ -178,6 +182,11 @@ bool pagerScrollChat(lv_group_t *group, int16_t diff)
     if (focusedIndex < 0 && count > 0)
         focusedIndex = pagerChatBubbleIndex(chat, pagerCenteredChatBubble(chat));
 
+    if (inputFocused && pagerFunctionModifierActive) {
+        pagerScrollChatByMessage(group, chat, static_cast<int16_t>(direction), true);
+        return true;
+    }
+
     if (direction > 0 && count > 0 && lv_obj_get_scroll_bottom(chat) <= 0) {
         if (lv_obj_get_scroll_top(chat) + lv_obj_get_scroll_bottom(chat) > 0) {
             lv_obj_t *lastBubble = lv_obj_get_child(chat, count - 1);
@@ -205,7 +214,7 @@ bool pagerScrollChat(lv_group_t *group, int16_t diff)
         return true;
 
     if (pagerFunctionModifierActive) {
-        pagerScrollChatByMessage(group, chat, static_cast<int16_t>(direction), !inputFocused);
+        pagerScrollChatByMessage(group, chat, static_cast<int16_t>(direction), true);
         return true;
     }
 
