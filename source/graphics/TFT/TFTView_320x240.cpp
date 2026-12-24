@@ -2,6 +2,7 @@
 
 #include "graphics/view/TFT/TFTView_320x240.h"
 #include "graphics/view/TFT/ChatInputUi.h"
+#include "graphics/view/TFT/ChatMessageInteraction.h"
 #include "graphics/view/TFT/SettingsLayout.h"
 #include "graphics/view/TFT/QzssSettingsPanel.h"
 #if __has_include("configuration.h")
@@ -4735,6 +4736,7 @@ void TFTView_320x240::ui_event_chatNodeButton(lv_event_t *e)
 {
     uint32_t nodeNum = (uintptr_t)e->user_data;
     if (THIS->nodeRecord(nodeNum)) {
+        finishChatNodePress();
         THIS->selectNode(nodeNum);
         THIS->ui_set_active(objects.nodes_button, objects.nodes_panel, objects.top_nodes_panel);
         THIS->syncNodeListPresentation();
@@ -7289,8 +7291,7 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     } else
 #endif
     if (!entry.sent) {
-        lv_obj_add_event_cb(textLabel, ui_event_chatNodeButton, LV_EVENT_CLICKED,
-                            reinterpret_cast<void *>(static_cast<uintptr_t>(entry.node)));
+        attachChatNodeLongPress(textLabel, ui_event_chatNodeButton, reinterpret_cast<void *>(static_cast<uintptr_t>(entry.node)));
     }
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
     lv_obj_set_style_text_font(textLabel, messageFont, LV_PART_MAIN | LV_STATE_DEFAULT);
