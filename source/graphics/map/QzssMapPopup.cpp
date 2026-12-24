@@ -3,15 +3,16 @@
 #endif
 #if HAS_TFT && (defined(VIEW_320x240) || defined(VIEW_240x320)) && defined(HAS_QZSS_DCR)
 
-#include "graphics/map/QzssMapPopup.h"
 #include "graphics/map/AsyncTileService.h"
 #include "graphics/map/CURLService.h"
+#include "graphics/map/FallbackMap.h"
 #include "graphics/map/MapTileSettings.h"
 #include "graphics/map/PMTileService.h"
+#include "graphics/map/QzssMapPopup.h"
 #include "graphics/map/StorageTileService.h"
 #include "graphics/map/URLService.h"
-#include "misc/cache/lv_cache.h"
 #include "lvgl.h"
+#include "misc/cache/lv_cache.h"
 #include <array>
 #include <cstdio>
 #include <memory>
@@ -29,8 +30,16 @@ struct Popup {
     std::vector<std::pair<lv_indev_t *, lv_group_t *>> previousGroups;
     std::unique_ptr<TileService> service;
     std::vector<lv_obj_t *> images;
+    Viewport view;
 };
 Popup *activePopup = nullptr;
+
+void drawFallback(lv_event_t *event)
+{
+    const auto &view = static_cast<Popup *>(lv_event_get_user_data(event))->view;
+    FallbackMap::draw(event, view.center.x * view.worldPixels - view.width / 2.0,
+                      view.center.y * view.worldPixels - view.height / 2.0, view.worldPixels, view.width, view.height);
+}
 
 void freeImage(lv_image_dsc_t *image)
 {
@@ -200,9 +209,8 @@ void drawEllipse(lv_obj_t *area, const Viewport &view, const Location &location)
     lv_obj_set_style_line_opa(line, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_remove_flag(line, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     lv_line_set_points(line, outline->data(), outline->size());
-    lv_obj_add_event_cb(line, [](lv_event_t *event) {
-        delete static_cast<Outline *>(lv_event_get_user_data(event));
-    }, LV_EVENT_DELETE, outline);
+    lv_obj_add_event_cb(
+        line, [](lv_event_t *event) { delete static_cast<Outline *>(lv_event_get_user_data(event)); }, LV_EVENT_DELETE, outline);
 }
 
 void drawScale(lv_obj_t *area, const Viewport &view)
@@ -262,6 +270,8 @@ void showPopup(std::vector<Location> locations, IStorage *storage)
     const int mapWidth = lv_obj_get_width(area);
     const int mapHeight = lv_obj_get_height(area);
     const auto view = fit(locations, mapWidth, mapHeight, MapTileSettings::getTileSize());
+    popup->view = view;
+    lv_obj_add_event_cb(area, drawFallback, LV_EVENT_DRAW_MAIN_END, popup);
     for (int x = 24; x < mapWidth; x += 24)
         rectangle(area, x, 0, 1, mapHeight, lv_color_hex(0xcfcfcf));
     for (int y = 24; y < mapHeight; y += 24)

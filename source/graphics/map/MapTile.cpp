@@ -1,4 +1,5 @@
 #include "graphics/map/MapTile.h"
+#include "graphics/map/FallbackMap.h"
 #include "graphics/map/MapTileSettings.h"
 #include "graphics/map/TileService.h"
 #include "lvgl.h"
@@ -45,21 +46,36 @@ bool MapTile::load(lv_obj_t *p, int16_t posx, int16_t posy, const lv_image_dsc_t
 
     // use configured TileService
     bool result = osm->load(*this, img);
-    if (!result && img_src) {
-        // ILOG_DEBUG("set no-tile-image (%d/%d/%d)", MapTileSettings::getZoomLevel(), xTile, yTile);
-        lv_image_set_src((lv_obj_t *)img, img_src);
+    const int size = MapTileSettings::getTileSize();
+    fallbackActive = !result && FallbackMap::covers(static_cast<double>(xTile) * size, static_cast<double>(yTile) * size,
+                                                    std::ldexp(static_cast<double>(size), zoomLevel), size, size);
+    if (fallbackActive) {
+        lv_obj_set_style_bg_color(img, lv_color_hex(0xe9e9e9), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(img, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_add_event_cb(img, drawFallback, LV_EVENT_DRAW_MAIN_END, this);
+    } else if (!result && img_src) {
+        lv_image_set_src(img, img_src);
         lv_obj_set_style_opa(img, 100, (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_DEFAULT);
         if (!MapTileSettings::getDebug()) {
-            lv_obj_t *lbl = lv_label_create(img);
-            lv_obj_set_pos(lbl, 0, 50);
-            lv_obj_set_align(lbl, LV_ALIGN_CENTER);
-            lv_obj_set_size(lbl, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-            lv_obj_set_style_text_color(lbl, lv_color_hex(0xff505050),
-                                        (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_DEFAULT);
-            lv_label_set_text_fmt(lbl, "(%d/%d/%d)", MapTileSettings::getZoomLevel(), xTile, yTile);
+            lv_obj_t *label = lv_label_create(img);
+            lv_obj_set_pos(label, 0, 50);
+            lv_obj_set_align(label, LV_ALIGN_CENTER);
+            lv_obj_set_size(label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_style_text_color(label, lv_color_hex(0xff505050), LV_PART_MAIN);
+            lv_label_set_text_fmt(label, "(%d/%d/%d)", MapTileSettings::getZoomLevel(), xTile, yTile);
         }
     }
     return result;
+}
+
+void MapTile::drawFallback(lv_event_t *event)
+{
+    auto *tile = static_cast<MapTile *>(lv_event_get_user_data(event));
+    if (!tile->fallbackActive)
+        return;
+    const int size = MapTileSettings::getTileSize();
+    FallbackMap::draw(event, static_cast<double>(tile->xTile) * size, static_cast<double>(tile->yTile) * size,
+                      std::ldexp(static_cast<double>(size), tile->zoomLevel), size, size);
 }
 
 bool MapTile::move(int16_t posx, int16_t posy)
@@ -100,6 +116,12 @@ void MapTile::applyImage(lv_image_dsc_t *img_dsc)
         }
     }
     lv_image_set_src(img, img_dsc);
+    if (lv_image_get_src(img) != img_dsc) {
+        lv_free((void *)img_dsc->data);
+        lv_free(img_dsc);
+        return;
+    }
+    fallbackActive = false;
     lv_obj_set_style_opa(img, 255, (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_DEFAULT);
     // remove the (z/x/y) placeholder label that load() adds in non-debug mode
     if (!MapTileSettings::getDebug()) {

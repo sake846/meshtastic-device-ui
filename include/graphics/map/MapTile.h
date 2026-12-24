@@ -24,6 +24,8 @@ class MapTile : public OSMTiles<lv_obj_t>::Tile
     bool isPending = false; // enqueued in AsyncTileLoader, result not yet applied
 
   protected:
+    static void drawFallback(lv_event_t *event);
+    bool fallbackActive = false;
     int16_t x;     // x-pos in parent panel
     int16_t y;     // y-pos in parent panel
     lv_obj_t *img; // lvgl tile image
