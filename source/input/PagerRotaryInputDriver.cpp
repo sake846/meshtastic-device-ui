@@ -3,6 +3,7 @@
 #if defined(INPUTDRIVER_ROTARY_TYPE)
 #include "RotaryEncoder.h"
 #include "graphics/driver/DisplayDriver.h"
+#include "graphics/view/TFT/ChatMessageInteraction.h"
 #include "input/InputDriver.h"
 #include "ui.h"
 #include <Arduino.h>
@@ -76,10 +77,9 @@ class PagerRotaryInputDriver final : public InputDriver
         }
         lv_obj_t *focused = group ? lv_group_get_focused(group) : nullptr;
         if (buttonPressed && !suppressEncoderClick && group && focused && pagerChatMessageFocused(group)) {
-            lv_group_set_editing(group, false);
-            pagerClearFunctionModifier();
-            suppressEncoderClick = true;
-            lv_obj_send_event(focused, LV_EVENT_CLICKED, indev);
+            if (pagerFunctionModifierActive)
+                pagerClearFunctionModifier();
+            handlePagerChatPress(group, focused, indev, suppressEncoderClick);
         }
         if (buttonPressed && !suppressEncoderClick && group && focused && lv_obj_check_type(focused, &lv_textarea_class)) {
             lv_group_set_editing(group, false);
