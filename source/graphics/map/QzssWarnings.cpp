@@ -7,6 +7,7 @@
 #include "graphics/map/FallbackMap.h"
 #include "QzssRegionData.h"
 #include "JapanMapData.h"
+#include "gps/QzssDcrCodeTables.h"
 
 namespace QzssMap
 {
@@ -17,15 +18,15 @@ constexpr unsigned earthquake = 1, tsunami = 5, weather = 10, flood = 11, marine
 uint32_t warningColor(std::string_view name, bool training)
 {
     if (training)
-        return 0x778294;
+        return 0xabb8cb;
     if (name.find("解除") != name.npos || name.find("取消") != name.npos || name.find("津波なし") != name.npos)
-        return 0x16976b;
+        return 0x50d699;
     if (name.find("注意") != name.npos || name.find("警戒情報") != name.npos || name.find("記録的") != name.npos)
         return 0xffbd00;
     if (name.find("警報") != name.npos || name.find("危険") != name.npos || name.find("発生") != name.npos ||
         name.find("緊急地震速報") != name.npos)
-        return 0xe83b40;
-    return 0x448acb;
+        return 0xff646b;
+    return 0x68b7ff;
 }
 
 // A local origin and step let each coordinate pair fit in one 16-bit word.
@@ -96,7 +97,12 @@ struct Raster {
             }
             std::sort(crossings.begin(), crossings.end());
             for (size_t i = 1; i < crossings.size(); i += 2)
-                std::fill(pixels + y * stride + crossings[i - 1], pixels + y * stride + crossings[i], color);
+                for (int x = crossings[i - 1]; x < crossings[i]; ++x) {
+                    auto &pixel = pixels[y * stride + x];
+                    // Blend one quarter of the alert color into the RGB565 background.
+                    pixel = (((pixel & 0xf81f) * 3 + (color & 0xf81f)) / 4 & 0xf81f) |
+                            (((pixel & 0x07e0) * 3 + (color & 0x07e0)) / 4 & 0x07e0);
+                }
         }
     }
 };
@@ -104,6 +110,38 @@ struct Raster {
 uint16_t rgb(uint32_t color)
 {
     return ((color >> 8) & 0xf800) | ((color >> 5) & 0x7e0) | ((color >> 3) & 31);
+}
+
+std::vector<Location> parseMunicipalityLocations(std::string_view text)
+{
+    size_t count = 0;
+    const auto *entries = QzssDcrCodeTables::getEntries(QzssDcrCodeTables::Id::LocalGovernment, count);
+    constexpr size_t pointCount = sizeof(municipalityPoints) / sizeof(municipalityPoints[0]);
+    std::vector<Location> locations;
+    while (!text.empty()) {
+        const auto end = text.find('\n');
+        auto line = text.substr(0, end);
+        if (line.ends_with('\r'))
+            line.remove_suffix(1);
+        line = line.substr(0, line.find(" [QZSS ID="));
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+            line.remove_prefix(1);
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t'))
+            line.remove_suffix(1);
+        for (size_t i = 0; i < count && i * 2 + 1 < pointCount; ++i) {
+            if (line != entries[i].text)
+                continue;
+            const auto x = municipalityPoints[i * 2];
+            const auto y = municipalityPoints[i * 2 + 1];
+            if (x != 32767 || y != 32767)
+                locations.push_back({35 + y * 0.001, 136 + x * 0.001, entries[i].text});
+            break;
+        }
+        if (end == text.npos)
+            break;
+        text.remove_prefix(end + 1);
+    }
+    return locations;
 }
 } // namespace
 
@@ -185,23 +223,91 @@ std::vector<WarningPage> parseWarnings(std::string_view text)
     return pages;
 }
 
-std::string drawWarning(const WarningPage &page, uint16_t *pixels, int width, int height, int stride,
-                        const std::vector<Location> &locations)
+std::string_view issueTime(std::string_view body)
+{
+    auto header = body.substr(0, body.find('\n'));
+    if (header.ends_with('\r'))
+        header.remove_suffix(1);
+    constexpr std::string_view separator = "】 ";
+    constexpr std::string_view suffix = " 発表";
+    const auto start = header.find(separator);
+    if (!header.starts_with("【") || start == header.npos || !header.ends_with(suffix))
+        return {};
+    header.remove_prefix(start + separator.size());
+    constexpr std::string_view pattern = "00/00 00:00";
+    if (header.size() != pattern.size() + suffix.size())
+        return {};
+    const auto stamp = header.substr(0, pattern.size());
+    for (size_t i = 0; i < pattern.size(); ++i)
+        if (pattern[i] == '0' ? (stamp[i] < '0' || stamp[i] > '9') : stamp[i] != pattern[i])
+            return {};
+    const auto number = [&](size_t i) { return (stamp[i] - '0') * 10 + stamp[i + 1] - '0'; };
+    if (!number(0) || number(0) > 12 || !number(3) || number(3) > 31 || number(6) > 23 || number(9) > 59)
+        return {};
+    return stamp;
+}
+
+void ReportMap::addReport(std::string_view body)
+{
+    if (issueTime(body) != issued || training != body.starts_with("【訓練・試験】"))
+        return;
+    for (const auto &point : parseLocations(body)) {
+        const auto same = [&](const Location &other) {
+            return point.lat == other.lat && point.lon == other.lon && std::string_view(point.label) == other.label &&
+                   point.ellipse.majorKm == other.ellipse.majorKm && point.ellipse.minorKm == other.ellipse.minorKm &&
+                   point.ellipse.angleDegrees == other.ellipse.angleDegrees;
+        };
+        if (std::none_of(locations.begin(), locations.end(), same))
+            locations.push_back(point);
+    }
+    for (const auto &point : parseMunicipalityLocations(body)) {
+        const auto same = [&](const Location &other) {
+            return point.lat == other.lat && point.lon == other.lon && std::string_view(point.label) == other.label;
+        };
+        if (std::none_of(locations.begin(), locations.end(), same))
+            locations.push_back(point);
+    }
+    for (auto &page : parseWarnings(body)) {
+        auto existing = std::find_if(warnings.begin(), warnings.end(), [&](const auto &other) {
+            return page.title == other.title && page.regions.front()->hazard == other.regions.front()->hazard;
+        });
+        if (existing == warnings.end()) {
+            warnings.push_back(std::move(page));
+            continue;
+        }
+        auto &selected = existing->regions;
+        for (auto *region : page.regions)
+            if (std::find(selected.begin(), selected.end(), region) == selected.end())
+                selected.push_back(region);
+    }
+}
+
+std::string drawWarnings(std::span<const WarningPage> pages, uint16_t *pixels, int width, int height, int stride,
+                         const std::vector<Location> &locations)
 {
     Viewport view;
     view.width = width;
     view.height = height;
     view.referenceX = 0.88;
-    Point lo{1, 1}, hi{0, 0};
-    visitPaths(page, [&](PackedPath path) {
-        for (int i = 0; i < path.count(); ++i) {
-            const auto pos = worldPosition(path.point(i), view.referenceX);
-            lo.x = std::min(lo.x, pos.x);
-            lo.y = std::min(lo.y, pos.y);
-            hi.x = std::max(hi.x, pos.x);
-            hi.y = std::max(hi.y, pos.y);
-        }
-    });
+    Point lo{2, 1}, hi{-1, 0};
+    auto include = [&](const Location &location) {
+        const auto pos = worldPosition(location, view.referenceX);
+        lo.x = std::min(lo.x, pos.x);
+        lo.y = std::min(lo.y, pos.y);
+        hi.x = std::max(hi.x, pos.x);
+        hi.y = std::max(hi.y, pos.y);
+    };
+    for (const auto &page : pages)
+        visitPaths(page, [&](PackedPath path) {
+            for (int i = 0; i < path.count(); ++i)
+                include(path.point(i));
+        });
+    for (const auto &location : locations) {
+        include(location);
+        if (location.ellipse.valid())
+            for (size_t i = 0; i < ellipseSegments; ++i)
+                include(ellipsePoint(location, i));
+    }
     view.center = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2};
     view.worldPixels = std::min((width - 24) / std::max(0.001, hi.x - lo.x), (height - 24) / std::max(0.001, hi.y - lo.y));
     auto project = [&](const Location &location) {
@@ -209,37 +315,69 @@ std::string drawWarning(const WarningPage &page, uint16_t *pixels, int width, in
         return Pixel{int(std::lround(pos.x)), int(std::lround(pos.y))};
     };
     Raster raster{pixels, width, height, stride};
-    std::fill_n(pixels, height * stride, rgb(0xf2f6fa));
-    const auto hazard = page.regions.front()->hazard;
-    const bool lines = hazard == tsunami || hazard == flood;
-    std::vector<Pixel> points;
-    auto overlay = [&](PackedPath path) {
-        points.clear();
-        for (int i = 0; i < path.count(); ++i)
-            points.push_back(project(path.point(i)));
-        if (!lines && path.count() >= 3)
-            raster.fill(points, rgb(page.color));
-        for (int i = 1; i < path.count(); ++i)
-            raster.line(points[i - 1], points[i], rgb(page.color), lines ? 1 : 0);
-    };
-    if (!lines)
-        visitPaths(page, overlay);
+    std::fill_n(pixels, height * stride, rgb(0x15191e));
     FallbackMap::forEachLine(view.center.x * view.worldPixels - width / 2.0, view.center.y * view.worldPixels - height / 2.0,
         view.worldPixels, width, height, [](void *context, float x, float y, float u, float v) {
-            static_cast<Raster *>(context)->line({int(x), int(y)}, {int(u), int(v)}, rgb(0x536577));
+            static_cast<Raster *>(context)->line({int(x), int(y)}, {int(u), int(v)}, rgb(0x78848d));
         }, &raster);
-    if (lines)
-        visitPaths(page, overlay);
+    std::vector<Pixel> points;
+    auto paint = [&](uint32_t color, bool lineOnly, bool outline) {
+        if (!outline) {
+            if (!lineOnly && points.size() >= 3)
+                raster.fill(points, rgb(color));
+            return;
+        }
+        for (size_t i = 1; i < points.size(); ++i)
+            raster.line(points[i - 1], points[i], rgb(color), lineOnly ? 1 : 0);
+        if (!lineOnly && !points.empty())
+            raster.line(points.back(), points.front(), rgb(color));
+    };
+    for (bool outline : {false, true}) {
+        for (const auto &page : pages) {
+            const auto hazard = page.regions.front()->hazard;
+            const bool lineOnly = hazard == tsunami || hazard == flood;
+            if (!outline && lineOnly)
+                continue;
+            visitPaths(page, [&](PackedPath path) {
+                points.clear();
+                for (int i = 0; i < path.count(); ++i)
+                    points.push_back(project(path.point(i)));
+                paint(page.color, lineOnly, outline);
+            });
+        }
+        for (const auto &location : locations) {
+            if (!location.ellipse.valid())
+                continue;
+            points.clear();
+            for (size_t i = 0; i < ellipseSegments; ++i)
+                points.push_back(project(ellipsePoint(location, i)));
+            paint(std::string_view(location.label) == "Additional" ? 0xffbd00 : 0xff646b, false, outline);
+        }
+    }
     for (const auto &location : locations) {
         const auto pos = project(location);
-        raster.line(pos, pos, rgb(0xffffff), 4);
-        raster.line(pos, pos, rgb(location.current ? 0x0055ff : 0x222222), 2);
+        if (location.current) {
+            for (int radius : {2, 1}) {
+                const auto color = rgb(radius == 2 ? 0x101318 : 0x4cebd0);
+                raster.line({pos.x - 5, pos.y}, {pos.x + 5, pos.y}, color, radius);
+                raster.line({pos.x, pos.y - 5}, {pos.x, pos.y + 5}, color, radius);
+            }
+        } else {
+            raster.line(pos, pos, rgb(0xffffff), 4);
+            raster.line(pos, pos, rgb(0xff646b), 2);
+        }
     }
     std::string names;
-    for (auto *region : page.regions) {
+    for (const auto &page : pages) {
         if (!names.empty())
-            names += "、";
-        names += region->name;
+            names += " ／ ";
+        if (pages.size() > 1)
+            names += page.title + " ";
+        for (size_t i = 0; i < page.regions.size(); ++i) {
+            if (i)
+                names += "、";
+            names += page.regions[i]->name;
+        }
     }
     return names;
 }

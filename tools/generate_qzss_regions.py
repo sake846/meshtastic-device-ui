@@ -68,6 +68,27 @@ def extent(points):
     return max(max(x) - min(x), max(y) - min(y))
 
 
+def centroid(lines):
+    area, weighted_x, weighted_y = 0, 0, 0
+    coordinates = []
+    for line in lines:
+        coordinates.extend(line)
+        if len(line) < 3:
+            continue
+        closed = line if line[0] == line[-1] else line + [line[0]]
+        for (x0, y0), (x1, y1) in zip(closed, closed[1:]):
+            cross = x0 * y1 - x1 * y0
+            area += cross
+            weighted_x += (x0 + x1) * cross
+            weighted_y += (y0 + y1) * cross
+    if area:
+        return round(weighted_x / (3 * area)), round(weighted_y / (3 * area))
+    return tuple(
+        round(sum(point[i] for point in coordinates) / len(coordinates))
+        for i in range(2)
+    )
+
+
 def encode(line, tolerance):
     simple = simplify(line, tolerance)
     if line[0] == line[-1] and len(simple) < 4:
@@ -92,7 +113,7 @@ paths = numbers(gis.split("paths[] = {")[1].split("};")[0])
 for row in re.findall(r"\{([\d,-]+)\}", gis.split("areas[] = {")[1]):
     key, start, end, *_ = numbers(row)
     hazard, code = divmod(key, 10000000)
-    if hazard not in (1, 5, 10, 14):
+    if hazard not in (1, 5, 8, 10, 14):
         continue
     while start < end:
         count = paths[start]
@@ -166,7 +187,7 @@ for hazard, table in [
 
                 if size == 0:
                     continue
-                tolerance = span / 100 if hazard == 11 else min(27, size / 5)
+                tolerance = span / 60 if hazard == 11 else min(45, size / 3)
                 data = encode(line, tolerance)
                 if data not in paths_by_data:
                     paths_by_data[data] = len(geometry)
@@ -187,12 +208,28 @@ for hazard, table in [
             assert 0 < count <= 255
             offsets[key] = start, count
         index.append((name, hazard, *offsets[key]))
+local_governments = re.findall(
+    r'\{(\d+)ULL, "([^"]+)"\}', tables.split("kLocalGovernment[] = {")[1].split("};")[0]
+)
+municipality_points = []
+for code, _ in local_governments:
+    lines = areas.get((8, int(code)), [])
+    if not lines:
+        municipality_points.extend((32767, 32767))
+        continue
+    x, y = centroid(lines)
+    assert -32768 <= x < 32767 and -32768 <= y < 32767, (code, x, y)
+    municipality_points.extend((x, y))
 assert len(geometry) < 65536 and len(references) < 65536
 print(
     len(index),
     "regions,",
     2 * (len(geometry) + len(references)),
-    "geometry and reference bytes",
+    "geometry and reference bytes,",
+    sum(point != 32767 for point in municipality_points) // 2,
+    "municipality points,",
+    len(municipality_points) * 2,
+    "point bytes",
 )
 with (ui / "source/graphics/map/QzssRegionData.h").open(
     "w", encoding="utf8", newline="\n"
@@ -215,4 +252,7 @@ inline constexpr Region regions[] = {
         out.write("};\ninline constexpr uint16_t " + name + "[] = {\n")
         for i in range(0, len(values), 20):
             out.write("    " + ",".join(map(str, values[i : i + 20])) + ",\n")
+    out.write("};\ninline constexpr int16_t municipalityPoints[] = {\n")
+    for i in range(0, len(municipality_points), 20):
+        out.write("    " + ",".join(map(str, municipality_points[i : i + 20])) + ",\n")
     out.write("};\n} // namespace QzssMap\n")

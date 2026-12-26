@@ -7229,19 +7229,20 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
         }
     }
     struct ChatMap {
-        std::vector<QzssMap::Location> locations;
-        std::vector<QzssMap::WarningPage> warnings;
-    } chatMap;
+        lv_obj_t *container;
+        QzssMap::ReportMap report;
+    } chatMap{container, {}};
     for (uint8_t channel = 0; channel < c_max_channels; ++channel) {
         if (channelGroup[channel] == container && db.channel[channel].has_settings &&
             strcmp(db.channel[channel].settings.name, "QZSS-DCR") == 0 && entry.bodyOffset <= entry.text.size()) {
             const auto body = std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset);
-            chatMap.locations = QzssMap::parseLocations(body);
-            chatMap.warnings = QzssMap::parseWarnings(body);
+            chatMap.report.issued = QzssMap::issueTime(body);
+            chatMap.report.training = body.starts_with("【訓練・試験】");
+            chatMap.report.addReport(body);
             break;
         }
     }
-    const bool hasChatMap = !chatMap.locations.empty() || !chatMap.warnings.empty();
+    const bool hasChatMap = !chatMap.report.locations.empty() || !chatMap.report.warnings.empty();
     if (hasChatMap) {
         if (displayText.empty())
             displayText = buf;
@@ -7281,7 +7282,22 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     if (hasChatMap) {
         auto *mapData = new ChatMap(std::move(chatMap));
         lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
-            auto data = *static_cast<ChatMap *>(lv_event_get_user_data(event));
+            const auto &source = *static_cast<ChatMap *>(lv_event_get_user_data(event));
+            auto data = source.report;
+            const auto history = THIS->chatHistories.find(source.container);
+            if (!data.issued.empty() && history != THIS->chatHistories.end()) {
+                // Rebuild in arrival order so every link opens the same map, including later reports.
+                data.warnings.clear();
+                data.locations.clear();
+                const auto &entries = history->second;
+                for (size_t i = 0; i < entries.size(); ++i) {
+                    const auto &entry = entries.at(i);
+                    if (entry.bodyOffset <= entry.text.size())
+                        data.addReport(std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset));
+                }
+            }
+            if (data.locations.empty() && data.warnings.empty())
+                data = source.report;
             if (THIS->hasPosition && QzssMap::validCoordinates(THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7))
                 data.locations.push_back({THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7, "Here", true});
             if (data.warnings.empty() && !THIS->map) {
@@ -7289,7 +7305,7 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
                 if (THIS->activePanel != objects.map_panel)
                     lv_obj_add_flag(objects.map_panel, LV_OBJ_FLAG_HIDDEN);
             }
-            QzssMap::showPopup(std::move(data.locations), THIS->storage, std::move(data.warnings));
+            QzssMap::showPopup(std::move(data.locations), THIS->storage, std::move(data.warnings), std::move(data.issued));
         }, LV_EVENT_CLICKED, mapData);
         lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
             delete static_cast<ChatMap *>(lv_event_get_user_data(event));

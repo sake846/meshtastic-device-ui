@@ -2,6 +2,7 @@
 
 #include "graphics/map/QzssMapGeometry.h"
 #include <cstdint>
+#include <span>
 
 class IStorage;
 
@@ -15,7 +16,23 @@ struct WarningPage {
 };
 
 std::vector<WarningPage> parseWarnings(std::string_view text);
-std::string drawWarning(const WarningPage &page, uint16_t *pixels, int width, int height, int stride,
-                        const std::vector<Location> &locations);
-void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings = {});
+struct ReportMap {
+    std::string issued;
+    bool training = false;
+    std::vector<Location> locations;
+    std::vector<WarningPage> warnings;
+
+    void addReport(std::string_view body);
+};
+
+std::string_view issueTime(std::string_view body);
+std::string drawWarnings(std::span<const WarningPage> pages, uint16_t *pixels, int width, int height, int stride,
+                         const std::vector<Location> &locations);
+inline std::string drawWarning(const WarningPage &page, uint16_t *pixels, int width, int height, int stride,
+                        const std::vector<Location> &locations)
+{
+    return drawWarnings({&page, 1}, pixels, width, height, stride, locations);
+}
+void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings = {},
+               std::string issued = {});
 }

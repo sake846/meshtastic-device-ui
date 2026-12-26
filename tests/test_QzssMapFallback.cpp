@@ -67,12 +67,12 @@ TEST_CASE("QZSS warning popup cycles through local maps on both displays")
         auto *panel = lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0);
         auto *next = lv_obj_get_child(panel, -1);
         for (const auto &page : pages) {
+            lv_obj_send_event(next, LV_EVENT_CLICKED, nullptr);
+            lv_refr_now(display);
             const auto color = lv_color_to_u16(lv_color_hex(page.color));
             CHECK(std::count_if(pixels.begin(), pixels.end(), [color](uint32_t p) {
                 return lv_color_to_u16(lv_color_hex(p)) == color;
             }) > 100);
-            lv_obj_send_event(next, LV_EVENT_CLICKED, nullptr);
-            lv_refr_now(display);
         }
         lv_display_delete(display);
     }

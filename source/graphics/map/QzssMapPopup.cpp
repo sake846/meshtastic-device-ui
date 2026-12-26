@@ -91,7 +91,7 @@ lv_obj_t *mapLabel(lv_obj_t *parent, const char *text, int x, int y, lv_color_t 
     lv_label_set_text(label, text);
     lv_obj_set_pos(label, x, y);
     lv_obj_set_style_text_color(label, color, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(label, lv_color_white(), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(label, lv_color_hex(0x15191e), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(label, LV_OPA_90, LV_PART_MAIN);
     lv_obj_set_style_pad_all(label, 2, LV_PART_MAIN);
     lv_obj_remove_flag(label, LV_OBJ_FLAG_CLICKABLE);
@@ -196,10 +196,10 @@ void drawTiles(Popup &popup, lv_obj_t *area, const Viewport &view, IStorage *sto
 lv_color_t locationColor(const Location &location)
 {
     if (location.current)
-        return lv_color_hex(0x1675cf);
+        return lv_color_hex(0x4cebd0);
     if (std::string_view(location.label) == "Additional")
-        return lv_color_hex(0xe08318);
-    return lv_color_hex(0xca3232);
+        return lv_color_hex(0xffbd00);
+    return lv_color_hex(0xff646b);
 }
 
 void drawEllipse(lv_obj_t *area, const Viewport &view, const Location &location)
@@ -222,6 +222,26 @@ void drawEllipse(lv_obj_t *area, const Viewport &view, const Location &location)
     lv_obj_set_style_line_opa(line, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_remove_flag(line, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     lv_line_set_points(line, outline->data(), outline->size());
+    lv_obj_add_event_cb(line, [](lv_event_t *event) {
+        auto *object = lv_event_get_target_obj(event);
+        lv_area_t bounds;
+        lv_obj_get_coords(object, &bounds);
+        const auto *points = lv_line_get_points(object);
+        lv_draw_triangle_dsc_t triangle;
+        lv_draw_triangle_dsc_init(&triangle);
+        triangle.color = lv_obj_get_style_line_color(object, LV_PART_MAIN);
+        triangle.opa = LV_OPA_20;
+        auto vertex = [&](size_t i) {
+            return lv_point_precise_t{lv_value_precise_t(bounds.x1 + points[i].x),
+                                      lv_value_precise_t(bounds.y1 + points[i].y)};
+        };
+        triangle.p[0] = vertex(0);
+        for (size_t i = 1; i + 1 < ellipseSegments; ++i) {
+            triangle.p[1] = vertex(i);
+            triangle.p[2] = vertex(i + 1);
+            lv_draw_triangle(lv_event_get_layer(event), &triangle);
+        }
+    }, LV_EVENT_DRAW_MAIN_BEGIN, nullptr);
     lv_obj_add_event_cb(
         line, [](lv_event_t *event) { delete static_cast<Outline *>(lv_event_get_user_data(event)); }, LV_EVENT_DELETE, outline);
 }
@@ -240,11 +260,11 @@ void drawScale(lv_obj_t *area, const Viewport &view)
         std::snprintf(label, sizeof(label), "%g km", meters / 1000);
     else
         std::snprintf(label, sizeof(label), "%g m", meters);
-    auto *legend = mapLabel(area, label, 4, view.height - 31, lv_color_black());
+    auto *legend = mapLabel(area, label, 4, view.height - 31, lv_color_white());
     lv_obj_set_style_pad_bottom(legend, 5, LV_PART_MAIN);
-    rectangle(area, 5, view.height - 9, pixels, 2, lv_color_black());
-    rectangle(area, 5, view.height - 12, 2, 5, lv_color_black());
-    rectangle(area, 5 + pixels - 2, view.height - 12, 2, 5, lv_color_black());
+    rectangle(area, 5, view.height - 9, pixels, 2, lv_color_white());
+    rectangle(area, 5, view.height - 12, 2, 5, lv_color_white());
+    rectangle(area, 5 + pixels - 2, view.height - 12, 2, 5, lv_color_white());
 }
 
 void showLocations(Popup *popup, lv_obj_t *area, lv_obj_t *panel, int width, const std::vector<Location> &locations,
@@ -256,13 +276,13 @@ void showLocations(Popup *popup, lv_obj_t *area, lv_obj_t *panel, int width, con
     popup->view = view;
     lv_obj_add_event_cb(area, drawFallback, LV_EVENT_DRAW_MAIN_END, popup);
     for (int x = 24; x < mapWidth; x += 24)
-        rectangle(area, x, 0, 1, mapHeight, lv_color_hex(0xcfcfcf));
+        rectangle(area, x, 0, 1, mapHeight, lv_color_hex(0x252c32));
     for (int y = 24; y < mapHeight; y += 24)
-        rectangle(area, 0, y, mapWidth, 1, lv_color_hex(0xcfcfcf));
+        rectangle(area, 0, y, mapWidth, 1, lv_color_hex(0x252c32));
     drawTiles(*popup, area, view, storage);
     for (const auto &location : locations)
         drawEllipse(area, view, location);
-    mapLabel(area, "N", mapWidth - 23, 1, lv_color_black());
+    mapLabel(area, "N", mapWidth - 23, 1, lv_color_white());
     drawScale(area, view);
     for (size_t i = 0; i < locations.size(); ++i) {
         const auto &location = locations[i];
@@ -301,20 +321,32 @@ void showLocations(Popup *popup, lv_obj_t *area, lv_obj_t *panel, int width, con
 
 void showWarning(Popup &popup)
 {
-    const auto &page = popup.warnings[popup.page];
+    std::span<const WarningPage> pages = popup.warnings;
+    if (popup.page)
+        pages = pages.subspan(popup.page - 1, 1);
     auto *buffer = lv_canvas_get_draw_buf(popup.canvas);
-    const auto names = drawWarning(page, reinterpret_cast<uint16_t *>(buffer->data), buffer->header.w, buffer->header.h,
-                                   buffer->header.stride / sizeof(uint16_t), popup.locations);
+    const auto names = drawWarnings(pages, reinterpret_cast<uint16_t *>(buffer->data), buffer->header.w, buffer->header.h,
+                                    buffer->header.stride / sizeof(uint16_t), popup.locations);
     lv_obj_invalidate(popup.canvas);
     lv_label_set_text(popup.names, names.c_str());
-    if (popup.warnings.size() > 1)
-        lv_label_set_text_fmt(popup.title, "%u/%u %s", unsigned(popup.page + 1), unsigned(popup.warnings.size()), page.title.c_str());
-    else
-        lv_label_set_text(popup.title, page.title.c_str());
+    const auto &first = pages.front();
+    if (pages.size() > 1) {
+        std::string summary = "全体 (" + std::to_string(pages.size()) + ")";
+        for (const auto &page : pages)
+            summary += "  " + page.title;
+        lv_label_set_text(popup.title, summary.c_str());
+        lv_obj_set_style_text_color(popup.title, lv_color_white(), LV_PART_MAIN);
+    } else {
+        if (popup.page)
+            lv_label_set_text_fmt(popup.title, "%u/%u %s", unsigned(popup.page), unsigned(popup.warnings.size()), first.title.c_str());
+        else
+            lv_label_set_text(popup.title, first.title.c_str());
+        lv_obj_set_style_text_color(popup.title, lv_color_hex(first.color), LV_PART_MAIN);
+    }
 }
 } // namespace
 
-void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings)
+void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings, std::string issued)
 {
     if ((locations.empty() && warnings.empty()) || activePopup)
         return;
@@ -335,15 +367,34 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
     lv_obj_set_style_pad_all(panel, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(panel, 8, LV_PART_MAIN);
     lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x303030), LV_PART_MAIN);
+    lv_obj_set_style_border_color(panel, lv_color_hex(0x707070), LV_PART_MAIN);
+    lv_obj_set_style_text_color(panel, lv_color_white(), LV_PART_MAIN);
     auto *title = lv_label_create(panel);
     lv_label_set_text(title, "QZSS Map");
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL);
+    int titleWidth = width - 18;
+    if (!issued.empty()) {
+        auto *stamp = lv_label_create(panel);
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
+        lv_obj_set_style_text_font(stamp, &device_ui_japanese_font, LV_PART_MAIN);
+        lv_label_set_text_fmt(stamp, "%s 発表", issued.c_str());
+#else
+        lv_label_set_text(stamp, issued.c_str());
+#endif
+        lv_obj_set_style_text_color(stamp, lv_color_hex(0xd0d8de), LV_PART_MAIN);
+        lv_obj_align(stamp, LV_ALIGN_TOP_RIGHT, -6, 4);
+        lv_obj_update_layout(stamp);
+        titleWidth -= lv_obj_get_width(stamp) + 6;
+    }
+    lv_obj_set_width(title, titleWidth);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 6, 4);
     auto *area = lv_obj_create(panel);
     lv_obj_remove_style_all(area);
     lv_obj_set_pos(area, 5, 25);
     lv_obj_set_size(area, width - 14, height - 58);
     lv_obj_remove_flag(area, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(area, lv_color_hex(0xe9e9e9), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(area, lv_color_hex(0x15191e), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(area, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_update_layout(area);
     if (warnings.empty()) {
@@ -360,8 +411,6 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
 #endif
             lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL);
         }
-        lv_obj_set_width(title, width - 18);
-        lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_width(popup->names, width - (popup->warnings.size() > 1 ? 145 : 80));
         const auto w = lv_obj_get_width(area);
         const auto h = lv_obj_get_height(area);
@@ -382,23 +431,27 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
             lv_label_set_text(title, "Map memory unavailable");
         }
     }
-    auto *close = lv_button_create(panel);
-    lv_obj_set_size(close, 62, 26);
-    lv_obj_remove_flag(close, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(close, LV_ALIGN_BOTTOM_RIGHT, -5, -4);
-    lv_label_set_text(lv_label_create(close), "Close");
-    lv_obj_center(lv_obj_get_child(close, 0));
+    auto mapButton = [panel](const char *text, int x) {
+        auto *button = lv_button_create(panel);
+        lv_obj_set_size(button, 62, 26);
+        lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(button, LV_ALIGN_BOTTOM_RIGHT, x, -4);
+        lv_obj_set_style_bg_color(button, lv_color_hex(0x46505a), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(button, lv_color_hex(0x286653), LV_STATE_FOCUSED);
+        lv_obj_set_style_text_color(button, lv_color_white(), LV_PART_MAIN);
+        auto *label = lv_label_create(button);
+        lv_label_set_text(label, text);
+        lv_obj_center(label);
+        return button;
+    };
+    auto *close = mapButton("Close", -5);
     popup->group = lv_group_create();
     if (popup->canvas && popup->warnings.size() > 1) {
-        auto *next = lv_button_create(panel);
-        lv_obj_set_size(next, 62, 26);
-        lv_obj_align(next, LV_ALIGN_BOTTOM_RIGHT, -72, -4);
-        lv_label_set_text(lv_label_create(next), "Next");
-        lv_obj_center(lv_obj_get_child(next, 0));
+        auto *next = mapButton("Next", -72);
         lv_group_add_obj(popup->group, next);
         lv_obj_add_event_cb(next, [](lv_event_t *event) {
             auto &popup = *static_cast<Popup *>(lv_event_get_user_data(event));
-            popup.page = (popup.page + 1) % popup.warnings.size();
+            popup.page = (popup.page + 1) % (popup.warnings.size() + 1);
             showWarning(popup);
         }, LV_EVENT_CLICKED, popup);
         lv_obj_add_event_cb(next, closePopup, LV_EVENT_KEY, popup);
