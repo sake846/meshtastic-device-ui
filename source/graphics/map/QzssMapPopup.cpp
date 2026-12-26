@@ -12,9 +12,16 @@
 #include "graphics/map/StorageTileService.h"
 #include "graphics/map/URLService.h"
 #include "lvgl.h"
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
+#include "device_ui_japanese_font.h"
+#endif
 #include "misc/cache/lv_cache.h"
 #include <array>
 #include <cstdio>
+#include <cstdlib>
+#if defined(BOARD_HAS_PSRAM) && defined(ESP32)
+#include <esp_heap_caps.h>
+#endif
 #include <memory>
 #include <utility>
 
@@ -31,6 +38,12 @@ struct Popup {
     std::unique_ptr<TileService> service;
     std::vector<lv_obj_t *> images;
     Viewport view;
+    std::vector<WarningPage> warnings;
+    std::vector<Location> locations;
+    size_t page = 0;
+    lv_obj_t *canvas = nullptr;
+    lv_obj_t *title = nullptr;
+    lv_obj_t *names = nullptr;
 };
 Popup *activePopup = nullptr;
 
@@ -233,40 +246,10 @@ void drawScale(lv_obj_t *area, const Viewport &view)
     rectangle(area, 5, view.height - 12, 2, 5, lv_color_black());
     rectangle(area, 5 + pixels - 2, view.height - 12, 2, 5, lv_color_black());
 }
-} // namespace
 
-void showPopup(std::vector<Location> locations, IStorage *storage)
+void showLocations(Popup *popup, lv_obj_t *area, lv_obj_t *panel, int width, const std::vector<Location> &locations,
+                   IStorage *storage)
 {
-    if (locations.empty() || activePopup)
-        return;
-    auto *popup = new Popup;
-    activePopup = popup;
-    auto *display = lv_display_get_default();
-    const int width = lv_display_get_horizontal_resolution(display) - 12;
-    const int height = lv_display_get_vertical_resolution(display) - 12;
-    popup->root = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(popup->root);
-    lv_obj_set_size(popup->root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(popup->root, lv_color_black(), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(popup->root, LV_OPA_70, LV_PART_MAIN);
-    lv_obj_remove_flag(popup->root, LV_OBJ_FLAG_SCROLLABLE);
-    auto *panel = lv_obj_create(popup->root);
-    lv_obj_set_size(panel, width, height);
-    lv_obj_center(panel);
-    lv_obj_set_style_pad_all(panel, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(panel, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-    auto *title = lv_label_create(panel);
-    lv_label_set_text(title, "QZSS Map");
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
-    auto *area = lv_obj_create(panel);
-    lv_obj_remove_style_all(area);
-    lv_obj_set_pos(area, 5, 25);
-    lv_obj_set_size(area, width - 14, height - 58);
-    lv_obj_remove_flag(area, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(area, lv_color_hex(0xe9e9e9), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(area, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_update_layout(area);
     const int mapWidth = lv_obj_get_width(area);
     const int mapHeight = lv_obj_get_height(area);
     const auto view = fit(locations, mapWidth, mapHeight, MapTileSettings::getTileSize());
@@ -314,6 +297,91 @@ void showPopup(std::vector<Location> locations, IStorage *storage)
     lv_obj_set_width(info, width - 75);
     lv_label_set_long_mode(info, LV_LABEL_LONG_DOT);
     lv_obj_align(info, LV_ALIGN_BOTTOM_LEFT, 6, -8);
+}
+
+void showWarning(Popup &popup)
+{
+    const auto &page = popup.warnings[popup.page];
+    auto *buffer = lv_canvas_get_draw_buf(popup.canvas);
+    const auto names = drawWarning(page, reinterpret_cast<uint16_t *>(buffer->data), buffer->header.w, buffer->header.h,
+                                   buffer->header.stride / sizeof(uint16_t), popup.locations);
+    lv_obj_invalidate(popup.canvas);
+    lv_label_set_text(popup.names, names.c_str());
+    if (popup.warnings.size() > 1)
+        lv_label_set_text_fmt(popup.title, "%u/%u %s", unsigned(popup.page + 1), unsigned(popup.warnings.size()), page.title.c_str());
+    else
+        lv_label_set_text(popup.title, page.title.c_str());
+}
+} // namespace
+
+void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings)
+{
+    if ((locations.empty() && warnings.empty()) || activePopup)
+        return;
+    auto *popup = new Popup;
+    activePopup = popup;
+    auto *display = lv_display_get_default();
+    const int width = lv_display_get_horizontal_resolution(display) - 12;
+    const int height = lv_display_get_vertical_resolution(display) - 12;
+    popup->root = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(popup->root);
+    lv_obj_set_size(popup->root, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(popup->root, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(popup->root, LV_OPA_70, LV_PART_MAIN);
+    lv_obj_remove_flag(popup->root, LV_OBJ_FLAG_SCROLLABLE);
+    auto *panel = lv_obj_create(popup->root);
+    lv_obj_set_size(panel, width, height);
+    lv_obj_center(panel);
+    lv_obj_set_style_pad_all(panel, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(panel, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+    auto *title = lv_label_create(panel);
+    lv_label_set_text(title, "QZSS Map");
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
+    auto *area = lv_obj_create(panel);
+    lv_obj_remove_style_all(area);
+    lv_obj_set_pos(area, 5, 25);
+    lv_obj_set_size(area, width - 14, height - 58);
+    lv_obj_remove_flag(area, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(area, lv_color_hex(0xe9e9e9), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(area, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_update_layout(area);
+    if (warnings.empty()) {
+        showLocations(popup, area, panel, width, locations, storage);
+    } else {
+        popup->warnings = std::move(warnings);
+        popup->locations = std::move(locations);
+        popup->title = title;
+        popup->names = lv_label_create(panel);
+        lv_obj_align(popup->names, LV_ALIGN_BOTTOM_LEFT, 6, -8);
+        for (auto *label : {title, popup->names}) {
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
+            lv_obj_set_style_text_font(label, &device_ui_japanese_font, LV_PART_MAIN);
+#endif
+            lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL);
+        }
+        lv_obj_set_width(title, width - 18);
+        lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_width(popup->names, width - (popup->warnings.size() > 1 ? 145 : 80));
+        const auto w = lv_obj_get_width(area);
+        const auto h = lv_obj_get_height(area);
+        const auto bytes = lv_draw_buf_width_to_stride(w, LV_COLOR_FORMAT_RGB565) * h;
+#if defined(BOARD_HAS_PSRAM) && defined(ESP32)
+        auto *pixels = heap_caps_aligned_alloc(32, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+        auto *pixels = std::malloc(bytes);
+#endif
+        if (pixels) {
+            popup->canvas = lv_canvas_create(area);
+            lv_canvas_set_buffer(popup->canvas, pixels, w, h, LV_COLOR_FORMAT_RGB565);
+            lv_obj_add_event_cb(popup->canvas, [](lv_event_t *event) {
+                std::free(lv_event_get_user_data(event));
+            }, LV_EVENT_DELETE, pixels);
+            showWarning(*popup);
+        } else {
+            lv_label_set_text(title, "Map memory unavailable");
+        }
+    }
     auto *close = lv_button_create(panel);
     lv_obj_set_size(close, 62, 26);
     lv_obj_remove_flag(close, LV_OBJ_FLAG_SCROLLABLE);
@@ -321,6 +389,21 @@ void showPopup(std::vector<Location> locations, IStorage *storage)
     lv_label_set_text(lv_label_create(close), "Close");
     lv_obj_center(lv_obj_get_child(close, 0));
     popup->group = lv_group_create();
+    if (popup->canvas && popup->warnings.size() > 1) {
+        auto *next = lv_button_create(panel);
+        lv_obj_set_size(next, 62, 26);
+        lv_obj_align(next, LV_ALIGN_BOTTOM_RIGHT, -72, -4);
+        lv_label_set_text(lv_label_create(next), "Next");
+        lv_obj_center(lv_obj_get_child(next, 0));
+        lv_group_add_obj(popup->group, next);
+        lv_obj_add_event_cb(next, [](lv_event_t *event) {
+            auto &popup = *static_cast<Popup *>(lv_event_get_user_data(event));
+            popup.page = (popup.page + 1) % popup.warnings.size();
+            showWarning(popup);
+        }, LV_EVENT_CLICKED, popup);
+        lv_obj_add_event_cb(next, closePopup, LV_EVENT_KEY, popup);
+        lv_obj_add_event_cb(next, closePopup, LV_EVENT_CANCEL, popup);
+    }
     lv_group_add_obj(popup->group, close);
     lv_obj_add_event_cb(close, closePopup, LV_EVENT_CLICKED, popup);
     lv_obj_add_event_cb(close, closePopup, LV_EVENT_KEY, popup);

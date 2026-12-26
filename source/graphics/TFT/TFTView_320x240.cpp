@@ -7228,15 +7228,21 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             buf = displayText.c_str();
         }
     }
-    std::vector<QzssMap::Location> mapLocations;
+    struct ChatMap {
+        std::vector<QzssMap::Location> locations;
+        std::vector<QzssMap::WarningPage> warnings;
+    } chatMap;
     for (uint8_t channel = 0; channel < c_max_channels; ++channel) {
         if (channelGroup[channel] == container && db.channel[channel].has_settings &&
             strcmp(db.channel[channel].settings.name, "QZSS-DCR") == 0 && entry.bodyOffset <= entry.text.size()) {
-            mapLocations = QzssMap::parseLocations(std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset));
+            const auto body = std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset);
+            chatMap.locations = QzssMap::parseLocations(body);
+            chatMap.warnings = QzssMap::parseWarnings(body);
             break;
         }
     }
-    if (!mapLocations.empty()) {
+    const bool hasChatMap = !chatMap.locations.empty() || !chatMap.warnings.empty();
+    if (hasChatMap) {
         if (displayText.empty())
             displayText = buf;
         displayText.append("\n[地図]");
@@ -7272,22 +7278,22 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
         add_style_new_message_style(textLabel);
     }
 #if defined(HAS_QZSS_DCR)
-    if (!mapLocations.empty()) {
-        auto *locations = new std::vector<QzssMap::Location>(std::move(mapLocations));
+    if (hasChatMap) {
+        auto *mapData = new ChatMap(std::move(chatMap));
         lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
-            auto locations = *static_cast<std::vector<QzssMap::Location> *>(lv_event_get_user_data(event));
+            auto data = *static_cast<ChatMap *>(lv_event_get_user_data(event));
             if (THIS->hasPosition && QzssMap::validCoordinates(THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7))
-                locations.push_back({THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7, "Here", true});
-            if (!THIS->map) {
+                data.locations.push_back({THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7, "Here", true});
+            if (data.warnings.empty() && !THIS->map) {
                 THIS->loadMap();
                 if (THIS->activePanel != objects.map_panel)
                     lv_obj_add_flag(objects.map_panel, LV_OBJ_FLAG_HIDDEN);
             }
-            QzssMap::showPopup(std::move(locations), THIS->storage);
-        }, LV_EVENT_CLICKED, locations);
+            QzssMap::showPopup(std::move(data.locations), THIS->storage, std::move(data.warnings));
+        }, LV_EVENT_CLICKED, mapData);
         lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
-            delete static_cast<std::vector<QzssMap::Location> *>(lv_event_get_user_data(event));
-        }, LV_EVENT_DELETE, locations);
+            delete static_cast<ChatMap *>(lv_event_get_user_data(event));
+        }, LV_EVENT_DELETE, mapData);
     } else
 #endif
     if (!entry.sent) {
