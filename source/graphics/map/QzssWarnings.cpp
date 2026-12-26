@@ -83,11 +83,23 @@ struct Raster {
         }
     }
 
-    void fill(const std::vector<Pixel> &ring, uint16_t color)
+    void span(int y, int x0, int x1, uint16_t color)
     {
+        if (y < 0 || y >= height)
+            return;
+        x0 = std::max(0, x0);
+        x1 = std::min(width - 1, x1);
+        for (int x = x0; x <= x1; ++x)
+            pixels[y * stride + x] = color;
+    }
+
+    void fill(const std::vector<Pixel> &ring, uint16_t color, bool blend = true)
+    {
+        if (ring.size() < 3)
+            return;
         const auto bounds = std::minmax_element(ring.begin(), ring.end(), [](Pixel a, Pixel b) { return a.y < b.y; });
         std::vector<int> crossings;
-        for (int y = bounds.first->y; y < bounds.second->y; ++y) {
+        for (int y = std::max(0, bounds.first->y); y < std::min(height, bounds.second->y); ++y) {
             crossings.clear();
             auto a = ring.back();
             for (auto b : ring) {
@@ -97,11 +109,15 @@ struct Raster {
             }
             std::sort(crossings.begin(), crossings.end());
             for (size_t i = 1; i < crossings.size(); i += 2)
-                for (int x = crossings[i - 1]; x < crossings[i]; ++x) {
+                for (int x = std::max(0, crossings[i - 1]); x < std::min(width, crossings[i]); ++x) {
                     auto &pixel = pixels[y * stride + x];
-                    // Blend one quarter of the alert color into the RGB565 background.
-                    pixel = (((pixel & 0xf81f) * 3 + (color & 0xf81f)) / 4 & 0xf81f) |
-                            (((pixel & 0x07e0) * 3 + (color & 0x07e0)) / 4 & 0x07e0);
+                    if (blend) {
+                        // Blend one quarter of the alert color into the RGB565 background.
+                        pixel = (((pixel & 0xf81f) * 3 + (color & 0xf81f)) / 4 & 0xf81f) |
+                                (((pixel & 0x07e0) * 3 + (color & 0x07e0)) / 4 & 0x07e0);
+                    } else {
+                        pixel = color;
+                    }
                 }
         }
     }
@@ -315,12 +331,17 @@ std::string drawWarnings(std::span<const WarningPage> pages, uint16_t *pixels, i
         return Pixel{int(std::lround(pos.x)), int(std::lround(pos.y))};
     };
     Raster raster{pixels, width, height, stride};
-    std::fill_n(pixels, height * stride, rgb(0x15191e));
-    FallbackMap::forEachLine(view.center.x * view.worldPixels - width / 2.0, view.center.y * view.worldPixels - height / 2.0,
-        view.worldPixels, width, height, [](void *context, float x, float y, float u, float v) {
-            static_cast<Raster *>(context)->line({int(x), int(y)}, {int(u), int(v)}, rgb(0x78848d));
-        }, &raster);
+    std::fill_n(pixels, height * stride, rgb(0x1b2b36));
     std::vector<Pixel> points;
+    const double left = view.center.x * view.worldPixels - width / 2.0;
+    const double top = view.center.y * view.worldPixels - height / 2.0;
+    FallbackMap::forEachLandSpan(left, top, view.worldPixels, width, height,
+        [](void *context, int y, int x0, int x1) { static_cast<Raster *>(context)->span(y, x0, x1, rgb(0x293a32)); }, &raster);
+    const bool coastlineOnly = !pages.empty() && !pages.front().regions.empty() && pages.front().regions.front()->hazard == marine;
+    const auto drawBaseLines = coastlineOnly ? FallbackMap::forEachCoastline : FallbackMap::forEachLine;
+    drawBaseLines(left, top, view.worldPixels, width, height, [](void *context, float x, float y, float u, float v) {
+        static_cast<Raster *>(context)->line({int(x), int(y)}, {int(u), int(v)}, rgb(0x526873));
+    }, &raster);
     auto paint = [&](uint32_t color, bool lineOnly, bool outline) {
         if (!outline) {
             if (!lineOnly && points.size() >= 3)

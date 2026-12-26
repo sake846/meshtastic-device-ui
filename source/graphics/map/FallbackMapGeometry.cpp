@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
+#include <vector>
 
 namespace FallbackMap
 {
@@ -14,6 +16,11 @@ constexpr double PI = 3.14159265358979323846;
 struct Point {
     double x;
     double y;
+};
+
+struct Segment {
+    float lon0, lat0, lon1, lat1;
+    uint16_t point0, point1;
 };
 
 bool clipLine(Point &a, Point &b, int width, int height)
@@ -62,6 +69,110 @@ void visitPaths(const Points &points, const Rings &rings, double left, double to
         }
     }
 }
+
+const std::vector<Segment> &japanCoastline()
+{
+    static const std::vector<Segment> edges = [] {
+        std::vector<Segment> segments;
+        for (const auto &ring : JapanMapData::rings) {
+            for (unsigned i = 1; i < ring.count; ++i) {
+                uint16_t point0 = ring.start + i - 1;
+                uint16_t point1 = ring.start + i;
+                const auto &a = JapanMapData::points[point0];
+                const auto &b = JapanMapData::points[point1];
+                if (std::tie(b.lon, b.lat) < std::tie(a.lon, a.lat))
+                    std::swap(point0, point1);
+                const auto &first = JapanMapData::points[point0];
+                const auto &second = JapanMapData::points[point1];
+                segments.push_back({first.lon, first.lat, second.lon, second.lat, point0, point1});
+            }
+        }
+        const auto key = [](const Segment &segment) { return std::tie(segment.lon0, segment.lat0, segment.lon1, segment.lat1); };
+        std::sort(segments.begin(), segments.end(), [&](const Segment &a, const Segment &b) { return key(a) < key(b); });
+        std::vector<Segment> coast;
+        for (size_t i = 0; i < segments.size();) {
+            size_t end = i + 1;
+            while (end < segments.size() && key(segments[i]) == key(segments[end]))
+                ++end;
+            if (end == i + 1)
+                coast.push_back(segments[i]);
+            i = end;
+        }
+        return coast;
+    }();
+    return edges;
+}
+
+void visitCoastline(const std::vector<Segment> &edges, double left, double top, double world, int width, int height,
+                    LineCallback callback, void *context)
+{
+    const double centerX = left + width / 2.0;
+    const double north = std::atan(std::sinh(PI * (1 - 2 * top / world))) * 180 / PI;
+    const double south = std::atan(std::sinh(PI * (1 - 2 * (top + height) / world))) * 180 / PI;
+    const auto project = [&](const auto &p) {
+        double x = (p.lon + 180.0) / 360.0 * world;
+        x += std::round((centerX - x) / world) * world;
+        const double latitude = p.lat * PI / 180.0;
+        return Point{x - left, (0.5 - std::asinh(std::tan(latitude)) / (2 * PI)) * world - top};
+    };
+    for (const auto &edge : edges) {
+        const auto &a = JapanMapData::points[edge.point0];
+        const auto &b = JapanMapData::points[edge.point1];
+        if ((a.lat < south && b.lat < south) || (a.lat > north && b.lat > north))
+            continue;
+        Point p = project(a), q = project(b);
+        if (clipLine(p, q, width, height))
+            callback(context, p.x, p.y, q.x, q.y);
+    }
+}
+
+template <typename Points, typename Rings>
+void visitLandSpans(const Points &points, const Rings &rings, double left, double top, double world, int width, int height,
+                    LandSpanCallback callback, void *context)
+{
+    const double centerX = left + width / 2.0;
+    const auto project = [&](const auto &p) {
+        double x = (p.lon + 180.0) / 360.0 * world;
+        x += std::round((centerX - x) / world) * world;
+        const double latitude = p.lat * PI / 180.0;
+        return Point{x - left, (0.5 - std::asinh(std::tan(latitude)) / (2 * PI)) * world - top};
+    };
+    std::vector<Point> polygon;
+    std::vector<double> crossings;
+    for (const auto &ring : rings) {
+        if (ring.count < 3)
+            continue;
+        polygon.clear();
+        polygon.reserve(ring.count);
+        double minY = height, maxY = 0;
+        for (unsigned i = 0; i < ring.count; ++i) {
+            const auto point = project(points[ring.start + i]);
+            polygon.push_back(point);
+            minY = std::min(minY, point.y);
+            maxY = std::max(maxY, point.y);
+        }
+        const int firstY = std::max(0, static_cast<int>(std::ceil(minY - 0.5)));
+        const int lastY = std::min(height, static_cast<int>(std::ceil(maxY - 0.5)));
+        crossings.reserve(ring.count);
+        for (int y = firstY; y < lastY; ++y) {
+            crossings.clear();
+            const double scanY = y + 0.5;
+            auto a = polygon.back();
+            for (const auto b : polygon) {
+                if ((a.y <= scanY && b.y > scanY) || (b.y <= scanY && a.y > scanY))
+                    crossings.push_back(a.x + (scanY - a.y) * (b.x - a.x) / (b.y - a.y));
+                a = b;
+            }
+            std::sort(crossings.begin(), crossings.end());
+            for (size_t i = 1; i < crossings.size(); i += 2) {
+                const int x0 = std::max(0, static_cast<int>(std::ceil(crossings[i - 1] - 0.5)));
+                const int x1 = std::min(width - 1, static_cast<int>(std::ceil(crossings[i] - 0.5)) - 1);
+                if (x0 <= x1)
+                    callback(context, y, x0, x1);
+            }
+        }
+    }
+}
 } // namespace
 
 bool covers(double left, double top, double worldSize, int width, int height)
@@ -84,6 +195,24 @@ void forEachLine(double left, double top, double worldSize, int width, int heigh
         return;
     visitPaths(JapanMapData::points, JapanMapData::rings, left, top, worldSize, width, height, callback, context);
     visitPaths(SurroundingMapData::points, SurroundingMapData::rings, left, top, worldSize, width, height, callback, context);
+}
+
+void forEachCoastline(double left, double top, double worldSize, int width, int height, LineCallback callback, void *context)
+{
+    if (!(worldSize > 0) || width <= 0 || height <= 0 || !callback)
+        return;
+    visitCoastline(japanCoastline(), left, top, worldSize, width, height, callback, context);
+    visitPaths(SurroundingMapData::points, SurroundingMapData::rings, left, top, worldSize, width, height, callback, context);
+}
+
+void forEachLandSpan(double left, double top, double worldSize, int width, int height, LandSpanCallback callback,
+                     void *context)
+{
+    if (!(worldSize > 0) || width <= 0 || height <= 0 || !callback)
+        return;
+    visitLandSpans(JapanMapData::points, JapanMapData::rings, left, top, worldSize, width, height, callback, context);
+    visitLandSpans(SurroundingMapData::points, SurroundingMapData::rings, left, top, worldSize, width, height, callback,
+                   context);
 }
 
 } // namespace FallbackMap

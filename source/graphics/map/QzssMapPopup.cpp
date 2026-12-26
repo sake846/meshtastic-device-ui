@@ -43,7 +43,6 @@ struct Popup {
     size_t page = 0;
     lv_obj_t *canvas = nullptr;
     lv_obj_t *title = nullptr;
-    lv_obj_t *names = nullptr;
 };
 Popup *activePopup = nullptr;
 
@@ -91,7 +90,7 @@ lv_obj_t *mapLabel(lv_obj_t *parent, const char *text, int x, int y, lv_color_t 
     lv_label_set_text(label, text);
     lv_obj_set_pos(label, x, y);
     lv_obj_set_style_text_color(label, color, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(label, lv_color_hex(0x15191e), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(label, lv_color_hex(0x1b2b36), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(label, LV_OPA_90, LV_PART_MAIN);
     lv_obj_set_style_pad_all(label, 2, LV_PART_MAIN);
     lv_obj_remove_flag(label, LV_OBJ_FLAG_CLICKABLE);
@@ -321,28 +320,19 @@ void showLocations(Popup *popup, lv_obj_t *area, lv_obj_t *panel, int width, con
 
 void showWarning(Popup &popup)
 {
-    std::span<const WarningPage> pages = popup.warnings;
-    if (popup.page)
-        pages = pages.subspan(popup.page - 1, 1);
+    const std::span<const WarningPage> pages{popup.warnings.data() + popup.page, 1};
     auto *buffer = lv_canvas_get_draw_buf(popup.canvas);
-    const auto names = drawWarnings(pages, reinterpret_cast<uint16_t *>(buffer->data), buffer->header.w, buffer->header.h,
-                                    buffer->header.stride / sizeof(uint16_t), popup.locations);
+    drawWarnings(pages, reinterpret_cast<uint16_t *>(buffer->data), buffer->header.w, buffer->header.h,
+                 buffer->header.stride / sizeof(uint16_t), popup.locations);
     lv_obj_invalidate(popup.canvas);
-    lv_label_set_text(popup.names, names.c_str());
     const auto &first = pages.front();
-    if (pages.size() > 1) {
-        std::string summary = "全体 (" + std::to_string(pages.size()) + ")";
-        for (const auto &page : pages)
-            summary += "  " + page.title;
-        lv_label_set_text(popup.title, summary.c_str());
-        lv_obj_set_style_text_color(popup.title, lv_color_white(), LV_PART_MAIN);
+    if (popup.warnings.size() > 1) {
+        lv_label_set_text_fmt(popup.title, "%u/%u %s", unsigned(popup.page + 1), unsigned(popup.warnings.size()),
+                              first.title.c_str());
     } else {
-        if (popup.page)
-            lv_label_set_text_fmt(popup.title, "%u/%u %s", unsigned(popup.page), unsigned(popup.warnings.size()), first.title.c_str());
-        else
-            lv_label_set_text(popup.title, first.title.c_str());
-        lv_obj_set_style_text_color(popup.title, lv_color_hex(first.color), LV_PART_MAIN);
+        lv_label_set_text(popup.title, first.title.c_str());
     }
+    lv_obj_set_style_text_color(popup.title, lv_color_hex(first.color), LV_PART_MAIN);
 }
 } // namespace
 
@@ -391,10 +381,19 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 6, 4);
     auto *area = lv_obj_create(panel);
     lv_obj_remove_style_all(area);
-    lv_obj_set_pos(area, 5, 25);
-    lv_obj_set_size(area, width - 14, height - 58);
+    constexpr int mapTop = 25;
+    lv_obj_set_pos(area, 5, mapTop);
+#if defined(T_LORA_PAGER)
+    lv_obj_set_size(area, width - 14, height - 34);
+#else
+    constexpr int buttonWidth = 62;
+    constexpr int buttonHeight = 26;
+    constexpr int buttonGap = 6;
+    const int bottomMargin = warnings.empty() ? 33 : 9;
+    lv_obj_set_size(area, width - 14 - buttonWidth - buttonGap, height - mapTop - bottomMargin);
+#endif
     lv_obj_remove_flag(area, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(area, lv_color_hex(0x15191e), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(area, lv_color_hex(0x1b2b36), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(area, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_update_layout(area);
     if (warnings.empty()) {
@@ -403,15 +402,10 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
         popup->warnings = std::move(warnings);
         popup->locations = std::move(locations);
         popup->title = title;
-        popup->names = lv_label_create(panel);
-        lv_obj_align(popup->names, LV_ALIGN_BOTTOM_LEFT, 6, -8);
-        for (auto *label : {title, popup->names}) {
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
-            lv_obj_set_style_text_font(label, &device_ui_japanese_font, LV_PART_MAIN);
+        lv_obj_set_style_text_font(title, &device_ui_japanese_font, LV_PART_MAIN);
 #endif
-            lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL);
-        }
-        lv_obj_set_width(popup->names, width - (popup->warnings.size() > 1 ? 145 : 80));
+        lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL);
         const auto w = lv_obj_get_width(area);
         const auto h = lv_obj_get_height(area);
         const auto bytes = lv_draw_buf_width_to_stride(w, LV_COLOR_FORMAT_RGB565) * h;
@@ -431,36 +425,63 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
             lv_label_set_text(title, "Map memory unavailable");
         }
     }
-    auto mapButton = [panel](const char *text, int x) {
+    popup->group = lv_group_create();
+#if defined(T_LORA_PAGER)
+    lv_obj_add_flag(area, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE));
+    lv_group_add_obj(popup->group, area);
+    lv_obj_add_event_cb(area, [](lv_event_t *event) {
+        auto &popup = *static_cast<Popup *>(lv_event_get_user_data(event));
+        const int32_t diff = lv_event_get_rotary_diff(event);
+        const size_t count = popup.warnings.size();
+        if (diff == 0 || count < 2)
+            return;
+        if (diff > 0)
+            popup.page = (popup.page + static_cast<size_t>(diff)) % count;
+        else
+            popup.page = (popup.page + count - static_cast<size_t>(-diff) % count) % count;
+        showWarning(popup);
+        lv_event_stop_processing(event);
+    }, LV_EVENT_ROTARY, popup);
+    lv_obj_add_event_cb(area, closePopup, LV_EVENT_CLICKED, popup);
+    lv_obj_add_event_cb(area, closePopup, LV_EVENT_KEY, popup);
+    lv_obj_add_event_cb(area, closePopup, LV_EVENT_CANCEL, popup);
+#else
+    auto mapButton = [&](const char *text, int y) {
         auto *button = lv_button_create(panel);
-        lv_obj_set_size(button, 62, 26);
+        lv_obj_set_size(button, buttonWidth, buttonHeight);
         lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_align(button, LV_ALIGN_BOTTOM_RIGHT, x, -4);
+        lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -5, y);
         lv_obj_set_style_bg_color(button, lv_color_hex(0x46505a), LV_PART_MAIN);
         lv_obj_set_style_bg_color(button, lv_color_hex(0x286653), LV_STATE_FOCUSED);
         lv_obj_set_style_text_color(button, lv_color_white(), LV_PART_MAIN);
         auto *label = lv_label_create(button);
         lv_label_set_text(label, text);
         lv_obj_center(label);
+        lv_group_add_obj(popup->group, button);
+        lv_obj_add_event_cb(button, closePopup, LV_EVENT_KEY, popup);
+        lv_obj_add_event_cb(button, closePopup, LV_EVENT_CANCEL, popup);
         return button;
     };
-    auto *close = mapButton("Close", -5);
-    popup->group = lv_group_create();
+    constexpr int buttonStep = buttonHeight + buttonGap;
+    int closeY = mapTop;
     if (popup->canvas && popup->warnings.size() > 1) {
-        auto *next = mapButton("Next", -72);
-        lv_group_add_obj(popup->group, next);
-        lv_obj_add_event_cb(next, [](lv_event_t *event) {
+        auto *prev = mapButton("Prev", mapTop);
+        auto *next = mapButton("Next", mapTop + buttonStep);
+        lv_obj_add_event_cb(prev, [](lv_event_t *event) {
             auto &popup = *static_cast<Popup *>(lv_event_get_user_data(event));
-            popup.page = (popup.page + 1) % (popup.warnings.size() + 1);
+            popup.page = popup.page == 0 ? popup.warnings.size() - 1 : popup.page - 1;
             showWarning(popup);
         }, LV_EVENT_CLICKED, popup);
-        lv_obj_add_event_cb(next, closePopup, LV_EVENT_KEY, popup);
-        lv_obj_add_event_cb(next, closePopup, LV_EVENT_CANCEL, popup);
+        lv_obj_add_event_cb(next, [](lv_event_t *event) {
+            auto &popup = *static_cast<Popup *>(lv_event_get_user_data(event));
+            popup.page = (popup.page + 1) % popup.warnings.size();
+            showWarning(popup);
+        }, LV_EVENT_CLICKED, popup);
+        closeY += 2 * buttonStep;
     }
-    lv_group_add_obj(popup->group, close);
+    auto *close = mapButton("Close", closeY);
     lv_obj_add_event_cb(close, closePopup, LV_EVENT_CLICKED, popup);
-    lv_obj_add_event_cb(close, closePopup, LV_EVENT_KEY, popup);
-    lv_obj_add_event_cb(close, closePopup, LV_EVENT_CANCEL, popup);
+#endif
     lv_obj_add_event_cb(popup->root, deletePopup, LV_EVENT_DELETE, popup);
     for (auto *input = lv_indev_get_next(nullptr); input; input = lv_indev_get_next(input)) {
         const auto type = lv_indev_get_type(input);
@@ -469,7 +490,12 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
             lv_indev_set_group(input, popup->group);
         }
     }
+#if defined(T_LORA_PAGER)
+    lv_group_focus_obj(area);
+    lv_group_set_editing(popup->group, true);
+#else
     lv_group_focus_obj(close);
+#endif
 }
 } // namespace QzssMap
 #endif
