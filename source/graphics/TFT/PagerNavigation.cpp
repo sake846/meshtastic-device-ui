@@ -1,8 +1,9 @@
 #include "graphics/view/TFT/PagerNavigation.h"
 
 #if defined(INPUTDRIVER_ROTARY_TYPE)
-#include "ui.h"
+#include "graphics/map/QzssMapPopup.h"
 #include "lvgl_private.h"
+#include "ui.h"
 #include <cstdlib>
 
 static lv_obj_t *pagerActiveMenuButton = nullptr;
@@ -248,6 +249,10 @@ bool pagerHandleBack(lv_indev_t *indev)
     lv_group_t *group = indev ? lv_indev_get_group(indev) : nullptr;
     if (!group)
         return false;
+    if (QzssMap::ownsInputGroup(group)) {
+        lv_group_send_data(group, LV_KEY_ESC);
+        return true;
+    }
 
     lv_obj_t *focused = lv_group_get_focused(group);
     lv_obj_t *screen = lv_screen_active();
@@ -290,7 +295,7 @@ bool pagerHandleBack(lv_indev_t *indev)
 
 bool pagerMoveFocus(lv_group_t *group, int16_t diff)
 {
-    if (!group || !diff)
+    if (!group || !diff || QzssMap::ownsInputGroup(group))
         return false;
 
     lv_obj_t *focused = lv_group_get_focused(group);

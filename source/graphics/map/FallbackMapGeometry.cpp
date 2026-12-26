@@ -194,7 +194,6 @@ void forEachLine(double left, double top, double worldSize, int width, int heigh
     if (!(worldSize > 0) || width <= 0 || height <= 0 || !callback)
         return;
     visitPaths(JapanMapData::points, JapanMapData::rings, left, top, worldSize, width, height, callback, context);
-    visitPaths(SurroundingMapData::points, SurroundingMapData::rings, left, top, worldSize, width, height, callback, context);
 }
 
 void forEachCoastline(double left, double top, double worldSize, int width, int height, LineCallback callback, void *context)
@@ -202,7 +201,6 @@ void forEachCoastline(double left, double top, double worldSize, int width, int 
     if (!(worldSize > 0) || width <= 0 || height <= 0 || !callback)
         return;
     visitCoastline(japanCoastline(), left, top, worldSize, width, height, callback, context);
-    visitPaths(SurroundingMapData::points, SurroundingMapData::rings, left, top, worldSize, width, height, callback, context);
 }
 
 void forEachLandSpan(double left, double top, double worldSize, int width, int height, LandSpanCallback callback,

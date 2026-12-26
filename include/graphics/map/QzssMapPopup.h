@@ -5,6 +5,7 @@
 #include <span>
 
 class IStorage;
+typedef struct _lv_group_t lv_group_t;
 
 namespace QzssMap
 {
@@ -33,6 +34,7 @@ inline std::string drawWarning(const WarningPage &page, uint16_t *pixels, int wi
 {
     return drawWarnings({&page, 1}, pixels, width, height, stride, locations);
 }
+bool ownsInputGroup(const lv_group_t *group);
 void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings = {},
                std::string issued = {});
 }
