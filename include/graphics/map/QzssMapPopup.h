@@ -37,5 +37,5 @@ inline std::string drawWarning(const WarningPage &page, uint16_t *pixels, int wi
 }
 bool ownsInputGroup(const lv_group_t *group);
 void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings = {},
-               std::string issued = {});
+               std::string issued = {}, bool showAggregationNotice = false);
 }

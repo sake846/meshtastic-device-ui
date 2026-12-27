@@ -343,7 +343,8 @@ bool ownsInputGroup(const lv_group_t *group)
     return group && activePopup && activePopup->group == group;
 }
 
-void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings, std::string issued)
+void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings, std::string issued,
+                 bool showAggregationNotice)
 {
     if ((locations.empty() && warnings.empty()) || activePopup)
         return;
@@ -384,11 +385,19 @@ void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<W
         lv_obj_update_layout(stamp);
         titleWidth -= lv_obj_get_width(stamp) + 6;
     }
+    if (showAggregationNotice) {
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
+        auto *notice = mapLabel(panel, "単独メッセージ", 6, 19, lv_color_hex(0xffbd00));
+        lv_obj_set_style_text_font(notice, &device_ui_japanese_font, LV_PART_MAIN);
+#else
+        mapLabel(panel, "Outside latest 100: shown alone", 6, 19, lv_color_hex(0xffbd00));
+#endif
+    }
     lv_obj_set_width(title, titleWidth);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 6, 4);
     auto *area = lv_obj_create(panel);
     lv_obj_remove_style_all(area);
-    constexpr int mapTop = 25;
+    const int mapTop = showAggregationNotice ? 42 : 25;
     lv_obj_set_pos(area, 5, mapTop);
     constexpr int buttonWidth = 62;
     constexpr int buttonGap = 6;

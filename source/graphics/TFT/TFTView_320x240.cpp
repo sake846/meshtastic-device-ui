@@ -7294,8 +7294,8 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             data.training = body.starts_with("【訓練・試験】");
             const auto &entries = history->second;
             const size_t first = entries.size() > ChatHistory::window ? entries.size() - ChatHistory::window : 0;
-            const bool oldMessage = source.entryIndex < first;
-            if (data.issued.empty() || oldMessage) {
+            const bool showAggregationNotice = !data.issued.empty() && source.entryIndex < first;
+            if (data.issued.empty() || showAggregationNotice) {
                 data.addReport(body);
             } else {
                 // Rebuild in arrival order from the latest chat window.
@@ -7314,7 +7314,8 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
                 if (THIS->activePanel != objects.map_panel)
                     lv_obj_add_flag(objects.map_panel, LV_OBJ_FLAG_HIDDEN);
             }
-            QzssMap::showPopup(std::move(data.locations), THIS->storage, std::move(data.warnings), std::move(data.issued));
+            QzssMap::showPopup(std::move(data.locations), THIS->storage, std::move(data.warnings), std::move(data.issued),
+                               showAggregationNotice);
         }, LV_EVENT_CLICKED, mapData);
         lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
             delete static_cast<ChatMap *>(lv_event_get_user_data(event));
