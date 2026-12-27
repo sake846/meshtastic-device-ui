@@ -23,6 +23,21 @@ struct Segment {
     uint16_t point0, point1;
 };
 
+template <typename MapPoint>
+Point projectPoint(const MapPoint &p, double top, double world)
+{
+    const double latitude = p.lat * PI / 180.0;
+    return {(p.lon + 180.0) / 360.0 * world, (0.5 - std::asinh(std::tan(latitude)) / (2 * PI)) * world - top};
+}
+
+void placeSegment(Point &a, Point &b, double left, double centerX, double world)
+{
+    b.x += std::round((a.x - b.x) / world) * world;
+    const double shift = std::round((centerX - (a.x + b.x) / 2.0) / world) * world - left;
+    a.x += shift;
+    b.x += shift;
+}
+
 bool clipLine(Point &a, Point &b, int width, int height)
 {
     const double dx = b.x - a.x, dy = b.y - a.y;
@@ -51,19 +66,14 @@ void visitPaths(const Points &points, const Rings &rings, double left, double to
     const double centerX = left + width / 2.0;
     const double north = std::atan(std::sinh(PI * (1 - 2 * top / world))) * 180 / PI;
     const double south = std::atan(std::sinh(PI * (1 - 2 * (top + height) / world))) * 180 / PI;
-    const auto project = [&](const auto &p) {
-        double x = (p.lon + 180.0) / 360.0 * world;
-        x += std::round((centerX - x) / world) * world;
-        const double latitude = p.lat * PI / 180.0;
-        return Point{x - left, (0.5 - std::asinh(std::tan(latitude)) / (2 * PI)) * world - top};
-    };
     for (const auto &ring : rings) {
         for (unsigned i = 1; i < ring.count; ++i) {
             const auto &a = points[ring.start + i - 1];
             const auto &b = points[ring.start + i];
             if ((a.lat < south && b.lat < south) || (a.lat > north && b.lat > north))
                 continue;
-            Point p = project(a), q = project(b);
+            Point p = projectPoint(a, top, world), q = projectPoint(b, top, world);
+            placeSegment(p, q, left, centerX, world);
             if (clipLine(p, q, width, height))
                 callback(context, p.x, p.y, q.x, q.y);
         }
@@ -109,18 +119,13 @@ void visitCoastline(const std::vector<Segment> &edges, double left, double top, 
     const double centerX = left + width / 2.0;
     const double north = std::atan(std::sinh(PI * (1 - 2 * top / world))) * 180 / PI;
     const double south = std::atan(std::sinh(PI * (1 - 2 * (top + height) / world))) * 180 / PI;
-    const auto project = [&](const auto &p) {
-        double x = (p.lon + 180.0) / 360.0 * world;
-        x += std::round((centerX - x) / world) * world;
-        const double latitude = p.lat * PI / 180.0;
-        return Point{x - left, (0.5 - std::asinh(std::tan(latitude)) / (2 * PI)) * world - top};
-    };
     for (const auto &edge : edges) {
         const auto &a = JapanMapData::points[edge.point0];
         const auto &b = JapanMapData::points[edge.point1];
         if ((a.lat < south && b.lat < south) || (a.lat > north && b.lat > north))
             continue;
-        Point p = project(a), q = project(b);
+        Point p = projectPoint(a, top, world), q = projectPoint(b, top, world);
+        placeSegment(p, q, left, centerX, world);
         if (clipLine(p, q, width, height))
             callback(context, p.x, p.y, q.x, q.y);
     }
@@ -131,12 +136,6 @@ void visitLandSpans(const Points &points, const Rings &rings, double left, doubl
                     LandSpanCallback callback, void *context)
 {
     const double centerX = left + width / 2.0;
-    const auto project = [&](const auto &p) {
-        double x = (p.lon + 180.0) / 360.0 * world;
-        x += std::round((centerX - x) / world) * world;
-        const double latitude = p.lat * PI / 180.0;
-        return Point{x - left, (0.5 - std::asinh(std::tan(latitude)) / (2 * PI)) * world - top};
-    };
     std::vector<Point> polygon;
     std::vector<double> crossings;
     for (const auto &ring : rings) {
@@ -145,12 +144,24 @@ void visitLandSpans(const Points &points, const Rings &rings, double left, doubl
         polygon.clear();
         polygon.reserve(ring.count);
         double minY = height, maxY = 0;
+        double minX = 0, maxX = 0;
         for (unsigned i = 0; i < ring.count; ++i) {
-            const auto point = project(points[ring.start + i]);
+            auto point = projectPoint(points[ring.start + i], top, world);
+            if (i == 0) {
+                point.x += std::round((centerX - point.x) / world) * world;
+                minX = maxX = point.x;
+            } else {
+                point.x += std::round((polygon.back().x - point.x) / world) * world;
+                minX = std::min(minX, point.x);
+                maxX = std::max(maxX, point.x);
+            }
             polygon.push_back(point);
             minY = std::min(minY, point.y);
             maxY = std::max(maxY, point.y);
         }
+        const double shift = std::round((centerX - (minX + maxX) / 2.0) / world) * world - left;
+        for (auto &point : polygon)
+            point.x += shift;
         const int firstY = std::max(0, static_cast<int>(std::ceil(minY - 0.5)));
         const int lastY = std::min(height, static_cast<int>(std::ceil(maxY - 0.5)));
         crossings.reserve(ring.count);

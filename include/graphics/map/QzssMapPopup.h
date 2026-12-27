@@ -14,6 +14,8 @@ struct WarningPage {
     std::string title;
     uint32_t color;
     std::vector<const Region *> regions;
+    uint8_t titlePriority = 1;
+    uint32_t titleColor = 0x68b7ff;
 };
 
 std::vector<WarningPage> parseWarnings(std::string_view text);

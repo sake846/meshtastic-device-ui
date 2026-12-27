@@ -7242,12 +7242,6 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             break;
         }
     }
-    if (hasChatMap) {
-        if (displayText.empty())
-            displayText = buf;
-        displayText.append("\n[地図]");
-        buf = displayText.c_str();
-    }
 #endif
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
     const lv_font_t *messageFont = &device_ui_japanese_font;

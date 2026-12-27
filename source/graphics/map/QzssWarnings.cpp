@@ -29,6 +29,24 @@ uint32_t warningColor(std::string_view name, bool training)
     return 0x68b7ff;
 }
 
+struct PriorityStyle {
+    uint8_t priority;
+    uint32_t color;
+};
+
+PriorityStyle messagePriorityStyle(std::string_view text)
+{
+    const auto firstLine = text.substr(0, text.find('\n'));
+    if (firstLine.starts_with("【訓練・試験】") || firstLine.starts_with("【訓練/試験】") ||
+        firstLine.starts_with("【試験】"))
+        return {4, 0xabb8cb};
+    if (firstLine.starts_with("【最優先】"))
+        return {3, 0xff646b};
+    if (firstLine.starts_with("【優先】"))
+        return {2, 0xffbd00};
+    return {1, 0x68b7ff};
+}
+
 // A local origin and step let each coordinate pair fit in one 16-bit word.
 struct PackedPath {
     const uint16_t *data = nullptr;
@@ -164,6 +182,7 @@ std::vector<Location> parseMunicipalityLocations(std::string_view text)
 std::vector<WarningPage> parseWarnings(std::string_view text)
 {
     std::vector<WarningPage> pages;
+    const auto priorityStyle = messagePriorityStyle(text);
     const bool training = text.find("【訓練・試験】") != text.npos;
     unsigned hazard = 0;
     std::string status;
@@ -176,7 +195,7 @@ std::vector<WarningPage> parseWarnings(std::string_view text)
             if (region.hazard != hazard || (name != region.name && !(hazard == earthquake && name == "全国")))
                 continue;
             if (newGroup) {
-                pages.push_back({heading, warningColor(heading, training), {}});
+                pages.push_back({heading, warningColor(heading, training), {}, priorityStyle.priority, priorityStyle.color});
                 newGroup = false;
             }
             auto &selected = pages.back().regions;
@@ -319,6 +338,10 @@ void ReportMap::addReport(std::string_view body)
         if (existing == warnings.end()) {
             warnings.push_back(std::move(page));
             continue;
+        }
+        if (page.titlePriority > existing->titlePriority) {
+            existing->titlePriority = page.titlePriority;
+            existing->titleColor = page.titleColor;
         }
         auto &selected = existing->regions;
         for (auto *region : page.regions)

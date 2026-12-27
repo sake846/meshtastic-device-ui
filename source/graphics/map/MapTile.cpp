@@ -50,7 +50,7 @@ bool MapTile::load(lv_obj_t *p, int16_t posx, int16_t posy, const lv_image_dsc_t
     fallbackActive = !result && FallbackMap::covers(static_cast<double>(xTile) * size, static_cast<double>(yTile) * size,
                                                     std::ldexp(static_cast<double>(size), zoomLevel), size, size);
     if (fallbackActive) {
-        lv_obj_set_style_bg_color(img, lv_color_hex(0xe9e9e9), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(img, lv_color_hex(0x1b2b36), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(img, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_add_event_cb(img, drawFallback, LV_EVENT_DRAW_MAIN_END, this);
     } else if (!result && img_src) {

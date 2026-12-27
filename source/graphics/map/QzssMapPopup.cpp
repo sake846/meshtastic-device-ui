@@ -334,7 +334,7 @@ void showWarning(Popup &popup)
     } else {
         lv_label_set_text(popup.title, first.title.c_str());
     }
-    lv_obj_set_style_text_color(popup.title, lv_color_hex(first.color), LV_PART_MAIN);
+    lv_obj_set_style_text_color(popup.title, lv_color_hex(first.titleColor), LV_PART_MAIN);
 }
 } // namespace
 

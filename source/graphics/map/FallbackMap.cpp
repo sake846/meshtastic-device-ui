@@ -25,7 +25,7 @@ void draw(lv_event_t *event, double left, double top, double worldSize, int widt
         auto &ctx = *static_cast<DrawContext *>(opaque);
         lv_draw_line_dsc_t descriptor;
         lv_draw_line_dsc_init(&descriptor);
-        descriptor.color = lv_color_hex(0x747e80);
+        descriptor.color = lv_color_hex(0x526873);
         descriptor.width = 1;
         descriptor.p1 = {static_cast<lv_value_precise_t>(ctx.area.x1 + std::lround(x0)),
                          static_cast<lv_value_precise_t>(ctx.area.y1 + std::lround(y0))};
