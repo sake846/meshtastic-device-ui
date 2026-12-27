@@ -7193,7 +7193,8 @@ void TFTView_320x240::addMessage(lv_obj_t *container, uint32_t msgTime, uint32_t
     appendChatEntry(container, std::move(entry));
 }
 
-lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry, int32_t &maxBubbleWidth)
+lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHistory::Entry &entry, size_t entryIndex,
+                                                 int32_t &maxBubbleWidth)
 {
     // Ensure all dynamically created widgets go to the panel content group
     GroupGuard group_guard(defaultPanelGroup);
@@ -7230,19 +7231,17 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     }
     struct ChatMap {
         lv_obj_t *container;
-        QzssMap::ReportMap report;
-    } chatMap{container, {}};
+        size_t entryIndex;
+    } chatMap{container, entryIndex};
+    bool hasChatMap = false;
     for (uint8_t channel = 0; channel < c_max_channels; ++channel) {
         if (channelGroup[channel] == container && db.channel[channel].has_settings &&
             strcmp(db.channel[channel].settings.name, "QZSS-DCR") == 0 && entry.bodyOffset <= entry.text.size()) {
             const auto body = std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset);
-            chatMap.report.issued = QzssMap::issueTime(body);
-            chatMap.report.training = body.starts_with("【訓練・試験】");
-            chatMap.report.addReport(body);
+            hasChatMap = QzssMap::hasMapCandidate(body);
             break;
         }
     }
-    const bool hasChatMap = !chatMap.report.locations.empty() || !chatMap.report.warnings.empty();
     if (hasChatMap) {
         if (displayText.empty())
             displayText = buf;
@@ -7283,21 +7282,31 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
         auto *mapData = new ChatMap(std::move(chatMap));
         lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
             const auto &source = *static_cast<ChatMap *>(lv_event_get_user_data(event));
-            auto data = source.report;
             const auto history = THIS->chatHistories.find(source.container);
-            if (!data.issued.empty() && history != THIS->chatHistories.end()) {
-                // Rebuild in arrival order so every link opens the same map, including later reports.
-                data.warnings.clear();
-                data.locations.clear();
-                const auto &entries = history->second;
-                for (size_t i = 0; i < entries.size(); ++i) {
+            if (history == THIS->chatHistories.end() || source.entryIndex >= history->second.size())
+                return;
+            const auto &selected = history->second.at(source.entryIndex);
+            if (selected.bodyOffset > selected.text.size())
+                return;
+            const auto body = std::string_view(selected.text.data(), selected.text.size()).substr(selected.bodyOffset);
+            QzssMap::ReportMap data;
+            data.issued = QzssMap::issueTime(body);
+            data.training = body.starts_with("【訓練・試験】");
+            const auto &entries = history->second;
+            const size_t first = entries.size() > ChatHistory::window ? entries.size() - ChatHistory::window : 0;
+            const bool oldMessage = source.entryIndex < first;
+            if (data.issued.empty() || oldMessage) {
+                data.addReport(body);
+            } else {
+                // Rebuild in arrival order from the latest chat window.
+                for (size_t i = first; i < entries.size(); ++i) {
                     const auto &entry = entries.at(i);
                     if (entry.bodyOffset <= entry.text.size())
                         data.addReport(std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset));
                 }
             }
             if (data.locations.empty() && data.warnings.empty())
-                data = source.report;
+                return;
             if (THIS->hasPosition && QzssMap::validCoordinates(THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7))
                 data.locations.push_back({THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7, "Here", true});
             if (data.warnings.empty() && !THIS->map) {
@@ -7437,7 +7446,7 @@ void TFTView_320x240::appendChatEntry(lv_obj_t *container, ChatHistory::Entry en
         lv_obj_delete(oldest);
     }
     int32_t maxBubbleWidth = -1;
-    auto *newest = createChatBubble(container, history.at(history.last() - 1), maxBubbleWidth);
+    auto *newest = createChatBubble(container, history.at(history.last() - 1), history.last() - 1, maxBubbleWidth);
     placeMessageInputAfterChat(container);
     lv_obj_update_layout(container);
     lv_obj_scroll_to_view(newest, LV_ANIM_ON);
@@ -7485,7 +7494,7 @@ void TFTView_320x240::renderChat(lv_obj_t *container, bool follow, size_t previo
     lv_obj_clean(container);
     int32_t maxBubbleWidth = -1;
     for (size_t index = history.first(); index < history.last(); ++index)
-        createChatBubble(container, history.at(index), maxBubbleWidth);
+        createChatBubble(container, history.at(index), index, maxBubbleWidth);
     lv_obj_update_layout(container);
     if ((follow || scroll == INT32_MAX) && lv_obj_get_child_count(container))
         lv_obj_scroll_to_view(lv_obj_get_child(container, -1), LV_ANIM_OFF);
@@ -7537,7 +7546,7 @@ void TFTView_320x240::shiftChat(lv_obj_t *container, bool older)
         for (size_t index = previousLast; index > history.last(); --index)
             lv_obj_delete(lv_obj_get_child(container, -1));
         for (size_t index = history.first(); index < previousFirst; ++index) {
-            auto *bubble = createChatBubble(container, history.at(index), maxBubbleWidth);
+            auto *bubble = createChatBubble(container, history.at(index), index, maxBubbleWidth);
             lv_obj_move_to_index(bubble, index - history.first());
         }
         // LVGL adds focus targets at the end, independently of child order.
@@ -7549,7 +7558,7 @@ void TFTView_320x240::shiftChat(lv_obj_t *container, bool older)
         for (size_t index = previousFirst; index < history.first(); ++index)
             lv_obj_delete(lv_obj_get_child(container, 0));
         for (size_t index = previousLast; index < history.last(); ++index)
-            createChatBubble(container, history.at(index), maxBubbleWidth);
+            createChatBubble(container, history.at(index), index, maxBubbleWidth);
     }
     placeMessageInputAfterChat(container);
     lv_obj_update_layout(container);

@@ -27,6 +27,7 @@ struct ReportMap {
 };
 
 std::string_view issueTime(std::string_view body);
+bool hasMapCandidate(std::string_view body);
 std::string drawWarnings(std::span<const WarningPage> pages, uint16_t *pixels, int width, int height, int stride,
                          const std::vector<Location> &locations);
 inline std::string drawWarning(const WarningPage &page, uint16_t *pixels, int width, int height, int stride,

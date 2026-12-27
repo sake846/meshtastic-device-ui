@@ -263,6 +263,35 @@ std::string_view issueTime(std::string_view body)
     return stamp;
 }
 
+bool hasMapCandidate(std::string_view body)
+{
+    constexpr std::string_view markers[] = {"震源座標 ", "台風中心 ", "主範囲中心 ", "追加範囲中心 ",
+                                            "気象情報", "海洋情報", "洪水情報", "津波情報", "緊急地震速報"};
+    constexpr std::string_view endings[] = {"都", "道", "府", "県", "市", "区", "町", "村", "郡"};
+    while (!body.empty()) {
+        const auto end = body.find('\n');
+        auto line = body.substr(0, end);
+        if (line.ends_with('\r'))
+            line.remove_suffix(1);
+        line = line.substr(0, line.find(" [QZSS ID="));
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+            line.remove_prefix(1);
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t'))
+            line.remove_suffix(1);
+        for (const auto marker : markers)
+            if (line.starts_with(marker))
+                return true;
+        if (line.find_first_of(" \t") == line.npos)
+            for (const auto ending : endings)
+                if (line.ends_with(ending))
+                    return true;
+        if (end == body.npos)
+            break;
+        body.remove_prefix(end + 1);
+    }
+    return false;
+}
+
 void ReportMap::addReport(std::string_view body)
 {
     if (issueTime(body) != issued || training != body.starts_with("【訓練・試験】"))
