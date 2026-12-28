@@ -7234,13 +7234,104 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
         size_t entryIndex;
     } chatMap{container, entryIndex};
     bool hasChatMap = false;
+    bool hasQzssHighlights = false;
+    const bool lightTheme = Themes::get() == Themes::eLight;
     for (uint8_t channel = 0; channel < c_max_channels; ++channel) {
-        if (channelGroup[channel] == container && db.channel[channel].has_settings &&
-            strcmp(db.channel[channel].settings.name, "QZSS-DCR") == 0 && entry.bodyOffset <= entry.text.size()) {
+        if (channelGroup[channel] != container || !db.channel[channel].has_settings ||
+            strcmp(db.channel[channel].settings.name, "QZSS-DCR") != 0)
+            continue;
+        if (entry.bodyOffset <= entry.text.size()) {
             const auto body = std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset);
             hasChatMap = QzssMap::hasMapCandidate(body);
-            break;
+            std::string_view priorityTag;
+            uint8_t priority = 1;
+            if (body.starts_with("【訓練・試験】")) {
+                priorityTag = "【訓練・試験】";
+                priority = 4;
+            } else if (body.starts_with("【訓練/試験】")) {
+                priorityTag = "【訓練/試験】";
+                priority = 4;
+            } else if (body.starts_with("【試験】")) {
+                priorityTag = "【試験】";
+                priority = 4;
+            } else if (body.starts_with("【最優先】")) {
+                priorityTag = "【最優先】";
+                priority = 3;
+            } else if (body.starts_with("【優先】")) {
+                priorityTag = "【優先】";
+                priority = 2;
+            } else if (body.starts_with("【通常】")) {
+                priorityTag = "【通常】";
+            }
+            const auto priorityColor = [lightTheme](uint8_t level) {
+                switch (level) {
+                case 4: return lightTheme ? 0x5d6871 : 0xabb8cb;
+                case 3: return lightTheme ? 0xb42334 : 0xff646b;
+                case 2: return lightTheme ? 0x805400 : 0xffbd00;
+                default: return lightTheme ? 0x175a9e : 0x68b7ff;
+                }
+            };
+            const uint32_t typeColor = lightTheme ? 0x486870 : 0x93b6c0;
+            const auto colorText = [&](std::string_view text, uint32_t color) {
+                if (text.empty())
+                    return false;
+                const auto position = displayText.empty() ? entry.text.find(text, entry.bodyOffset)
+                                                          : displayText.find(text, entry.bodyOffset);
+                if (position == std::string::npos)
+                    return false;
+                if (displayText.empty())
+                    displayText = entry.text;
+                char hexColor[7];
+                std::snprintf(hexColor, sizeof(hexColor), "%06x", static_cast<unsigned>(color));
+                std::string opening = "#";
+                opening += hexColor;
+                opening += " ";
+                displayText.insert(position + text.size(), "#");
+                displayText.insert(position, opening);
+                return true;
+            };
+            if (!priorityTag.empty())
+                hasQzssHighlights |= colorText(priorityTag, priorityColor(priority));
+
+            const auto warningPages = hasChatMap ? QzssMap::parseWarnings(body) : std::vector<QzssMap::WarningPage>{};
+            for (const auto &page : warningPages) {
+                std::string_view title(page.title);
+                constexpr std::string_view trainingPrefixes[] = {"【訓練・試験】", "【訓練/試験】", "【試験】"};
+                for (const auto prefix : trainingPrefixes)
+                    if (title.starts_with(prefix))
+                        title.remove_prefix(prefix.size());
+                hasQzssHighlights |= colorText(title, priorityColor(page.titlePriority));
+            }
+
+            constexpr std::string_view typeLabels[] = {"緊急地震速報", "地震情報（震源）", "地震情報（震度）",
+                                                       "南海トラフ地震臨時情報", "津波情報", "北西太平洋津波情報",
+                                                       "火山情報", "降灰予報", "気象情報", "洪水情報", "台風情報",
+                                                       "海洋情報", "防災気象情報"};
+            for (const auto type : typeLabels) {
+                const bool isWarningTitle = std::any_of(warningPages.begin(), warningPages.end(), [&](const auto &page) {
+                    return page.title.find(type) != std::string::npos;
+                });
+                if (!isWarningTitle)
+                    hasQzssHighlights |= colorText(type, typeColor);
+            }
+
+            constexpr std::string_view fieldLabels[] = {"震源 ", "規模 ", "震度", "長周期地震動階級 ", "発生 ",
+                                                        "震源座標 ", "津波発生可能性 ", "基準時刻", "大きさ ", "強さ ",
+                                                        "中心気圧 ", "最大風速 ", "最大瞬間風速 ", "台風中心 ", "重大度 ",
+                                                        "発生見込み ", "継続見込み ", "主範囲中心 ", "追加範囲中心 ",
+                                                        "長半径 "};
+            for (const auto label : fieldLabels) {
+                bool partOfHeading = false;
+                for (const auto type : typeLabels)
+                    partOfHeading |= type.find(label) != std::string_view::npos;
+                for (const auto &page : warningPages)
+                    partOfHeading |= page.title.find(label) != std::string::npos;
+                if (!partOfHeading)
+                    hasQzssHighlights |= colorText(label, typeColor);
+            }
+            buf = displayText.empty() ? buf : displayText.c_str();
         }
+        break;
     }
 #endif
 #if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
@@ -7271,6 +7362,10 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     } else {
         add_style_new_message_style(textLabel);
     }
+#if defined(HAS_QZSS_DCR)
+    if (hasQzssHighlights)
+        lv_label_set_recolor(textLabel, true);
+#endif
 #if defined(HAS_QZSS_DCR)
     if (hasChatMap) {
         auto *mapData = new ChatMap(std::move(chatMap));
