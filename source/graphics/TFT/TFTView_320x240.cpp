@@ -7239,7 +7239,6 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     std::string priorityTitle;
     std::string priorityBody;
     uint32_t priorityBackground = 0;
-    lv_color_t priorityTextColor = lv_color_white();
     const bool lightTheme = Themes::get() == Themes::eLight;
     for (uint8_t channel = 0; channel < c_max_channels; ++channel) {
         if (channelGroup[channel] != container || !db.channel[channel].has_settings ||
@@ -7296,7 +7295,6 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
                         priorityBody.assign(renderedBody.substr(bodyStart));
                     }
                     priorityBackground = priorityColor(priority);
-                    priorityTextColor = lv_color_white();
                 }
             }
             buf = displayText.empty() ? buf : displayText.c_str();
@@ -7310,7 +7308,15 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     const lv_font_t *messageFont = &ui_font_montserrat_14;
 #endif
 
+#if defined(HAS_QZSS_DCR)
+    lv_obj_t *textLabel = hasPriorityTitle ? lv_obj_create(hiddenPanel) : lv_label_create(hiddenPanel);
+    if (hasPriorityTitle) {
+        lv_obj_remove_style_all(textLabel);
+        lv_obj_remove_flag(textLabel, LV_OBJ_FLAG_SCROLLABLE);
+    }
+#else
     lv_obj_t *textLabel = lv_label_create(hiddenPanel);
+#endif
     lv_group_add_obj(defaultPanelGroup, textLabel);
     if (maxBubbleWidth < 0) {
         lv_obj_update_layout(hiddenPanel);
@@ -7328,7 +7334,6 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
 #endif
     // Pointer focus can rebuild the chat history while a drag is starting.
     lv_obj_remove_flag(textLabel, LV_OBJ_FLAG_CLICK_FOCUSABLE);
-    lv_label_set_long_mode(textLabel, LV_LABEL_LONG_WRAP);
 
     if (entry.sent) {
         add_style_chat_message_style(textLabel);
@@ -7389,6 +7394,7 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     // The thicker focus border takes space from the padding so the text stays in place.
     lv_obj_set_style_pad_all(textLabel, entry.sent ? 1 : 0, LV_PART_MAIN | LV_STATE_FOCUS_KEY);
     auto setNormalMessageText = [&] {
+        lv_label_set_long_mode(textLabel, LV_LABEL_LONG_WRAP);
         lv_label_set_text(textLabel, buf);
         const int32_t horizontalSpace = lv_obj_get_style_space_left(textLabel, LV_PART_MAIN) +
                                         lv_obj_get_style_space_right(textLabel, LV_PART_MAIN);
@@ -7405,6 +7411,7 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             if (partText.empty())
                 return static_cast<lv_obj_t *>(nullptr);
             lv_obj_t *part = lv_label_create(textLabel);
+            lv_obj_set_width(part, LV_SIZE_CONTENT);
             lv_obj_set_height(part, LV_SIZE_CONTENT);
             lv_obj_add_flag(part, LV_OBJ_FLAG_EVENT_BUBBLE);
             lv_label_set_long_mode(part, LV_LABEL_LONG_WRAP);
@@ -7415,13 +7422,12 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             return part;
         };
 
-        lv_label_set_text(textLabel, "");
         lv_obj_t *timestampLabel = addMessagePart(priorityTimestamp);
         lv_obj_t *titleLabel = addMessagePart(priorityTitle);
         lv_obj_t *bodyLabel = addMessagePart(priorityBody);
         lv_obj_set_style_bg_color(titleLabel, lv_color_hex(priorityBackground), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_bg_opa(titleLabel, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_style_text_color(titleLabel, priorityTextColor, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_text_color(titleLabel, lv_color_white(), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_border_width(titleLabel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_radius(titleLabel, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_pad_left(titleLabel, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -7429,18 +7435,21 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
         lv_obj_set_style_pad_top(titleLabel, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_pad_bottom(titleLabel, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-        lv_obj_update_layout(textLabel);
         const int32_t horizontalSpace =
             lv_obj_get_style_space_left(textLabel, LV_PART_MAIN) + lv_obj_get_style_space_right(textLabel, LV_PART_MAIN);
-        const int32_t naturalWidth = lv_obj_get_self_width(textLabel) + horizontalSpace;
-        lv_obj_set_width(textLabel, std::min(naturalWidth, maxBubbleWidth));
-        lv_obj_update_layout(textLabel);
-        const int32_t contentWidth = lv_obj_get_content_width(textLabel);
-        if (timestampLabel)
-            lv_obj_set_width(timestampLabel, contentWidth);
-        lv_obj_set_width(titleLabel, contentWidth);
-        if (bodyLabel)
-            lv_obj_set_width(bodyLabel, contentWidth);
+        int32_t widestPart = 0;
+        for (auto *part : {timestampLabel, titleLabel, bodyLabel}) {
+            if (!part)
+                continue;
+            const int32_t partWidth = lv_obj_get_self_width(part) + lv_obj_get_style_space_left(part, LV_PART_MAIN) +
+                                      lv_obj_get_style_space_right(part, LV_PART_MAIN);
+            widestPart = std::max(widestPart, partWidth);
+        }
+        lv_obj_set_width(textLabel, std::min(widestPart + horizontalSpace, maxBubbleWidth));
+        for (auto *part : {timestampLabel, titleLabel, bodyLabel}) {
+            if (part)
+                lv_obj_set_width(part, LV_PCT(100));
+        }
     } else {
         setNormalMessageText();
     }
