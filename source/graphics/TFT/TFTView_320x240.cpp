@@ -7286,7 +7286,10 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
                 const auto titleLength = secondTitleEnd == std::string_view::npos ? renderedBody.size() : secondTitleEnd;
                 if (titleLength > 0) {
                     hasPriorityTitle = true;
-                    priorityTimestamp.assign(renderedText.substr(0, entry.bodyOffset));
+                    auto timestamp = renderedText.substr(0, entry.bodyOffset);
+                    while (!timestamp.empty() && (timestamp.back() == '\n' || timestamp.back() == '\r'))
+                        timestamp.remove_suffix(1);
+                    priorityTimestamp.assign(timestamp);
                     priorityTitle.assign(renderedBody.substr(0, titleLength));
                     if (secondTitleEnd != std::string_view::npos) {
                         size_t bodyStart = secondTitleEnd;
