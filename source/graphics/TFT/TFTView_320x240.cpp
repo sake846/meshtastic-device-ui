@@ -7315,6 +7315,9 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     if (maxBubbleWidth < 0) {
         lv_obj_update_layout(hiddenPanel);
         maxBubbleWidth = lv_obj_get_content_width(hiddenPanel) * 80 / 100;
+#if defined(T_DECK)
+        maxBubbleWidth = std::max<int32_t>(1, maxBubbleWidth - 2 * messageFont->line_height);
+#endif
     }
     lv_obj_set_height(textLabel, LV_SIZE_CONTENT);
     lv_obj_set_y(textLabel, 0);
