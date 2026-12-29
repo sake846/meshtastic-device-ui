@@ -21,6 +21,7 @@ struct QzssSettingsUiState
     bool forwardingEnabled = false;
     bool wakeOnMessageEnabled = false;
     bool compactDisplayEnabled = true;
+    bool marineInfoExcluded = false;
 };
 
 struct QzssReceptionUiState

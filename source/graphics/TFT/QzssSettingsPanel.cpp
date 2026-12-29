@@ -454,11 +454,7 @@ void addQzssSwitch(lv_obj_t *panel, const char *text, bool initialValue, bool *p
     lv_label_set_text(label, text);
 
     auto *toggle = lv_switch_create(panel);
-#if defined(T_LORA_PAGER)
     lv_obj_set_size(toggle, 50, 22);
-#else
-    lv_obj_set_size(toggle, 50, 25);
-#endif
     applySettingsSwitchStyle(toggle);
 #if defined(T_LORA_PAGER)
     pagerApplyInsetFocus(toggle);
@@ -525,6 +521,7 @@ void openQzssSettings(lv_event_t *event)
     addQzssSwitch(panel, "LoRa Forwarding", currentSettings.forwardingEnabled, &qzssPendingSettings.forwardingEnabled);
     addQzssSwitch(panel, "Wake on Message", currentSettings.wakeOnMessageEnabled, &qzssPendingSettings.wakeOnMessageEnabled);
     addQzssSwitch(panel, "Compact Display", currentSettings.compactDisplayEnabled, &qzssPendingSettings.compactDisplayEnabled);
+    addQzssSwitch(panel, "Exclude Marine Info", currentSettings.marineInfoExcluded, &qzssPendingSettings.marineInfoExcluded);
 
 #if defined(T_DECK) || defined(T_LORA_PAGER)
     auto *resetRow = lv_obj_create(panel);
