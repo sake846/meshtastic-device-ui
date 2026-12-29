@@ -7234,7 +7234,12 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
         size_t entryIndex;
     } chatMap{container, entryIndex};
     bool hasChatMap = false;
-    bool hasQzssHighlights = false;
+    bool hasPriorityTitle = false;
+    std::string priorityTimestamp;
+    std::string priorityTitle;
+    std::string priorityBody;
+    uint32_t priorityBackground = 0;
+    lv_color_t priorityTextColor = lv_color_white();
     const bool lightTheme = Themes::get() == Themes::eLight;
     for (uint8_t channel = 0; channel < c_max_channels; ++channel) {
         if (channelGroup[channel] != container || !db.channel[channel].has_settings ||
@@ -7265,69 +7270,34 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             }
             const auto priorityColor = [lightTheme](uint8_t level) {
                 switch (level) {
-                case 4: return lightTheme ? 0x5d6871 : 0xabb8cb;
-                case 3: return lightTheme ? 0xb42334 : 0xff646b;
-                case 2: return lightTheme ? 0x805400 : 0xffbd00;
-                default: return lightTheme ? 0x175a9e : 0x68b7ff;
+                case 4: return lightTheme ? 0x5d6871 : 0x4d5761;
+                case 3: return lightTheme ? 0xb42334 : 0x8a2631;
+                case 2: return lightTheme ? 0x805400 : 0x765200;
+                default: return lightTheme ? 0x175a9e : 0x145477;
                 }
             };
-            const uint32_t typeColor = lightTheme ? 0x486870 : 0x93b6c0;
-            const auto colorText = [&](std::string_view text, uint32_t color) {
-                if (text.empty())
-                    return false;
-                const auto position = displayText.empty() ? entry.text.find(text, entry.bodyOffset)
-                                                          : displayText.find(text, entry.bodyOffset);
-                if (position == std::string::npos)
-                    return false;
-                if (displayText.empty())
-                    displayText = entry.text;
-                char hexColor[7];
-                std::snprintf(hexColor, sizeof(hexColor), "%06x", static_cast<unsigned>(color));
-                std::string opening = "#";
-                opening += hexColor;
-                opening += " ";
-                displayText.insert(position + text.size(), "#");
-                displayText.insert(position, opening);
-                return true;
-            };
-            if (!priorityTag.empty())
-                hasQzssHighlights |= colorText(priorityTag, priorityColor(priority));
-
-            const auto warningPages = hasChatMap ? QzssMap::parseWarnings(body) : std::vector<QzssMap::WarningPage>{};
-            for (const auto &page : warningPages) {
-                std::string_view title(page.title);
-                constexpr std::string_view trainingPrefixes[] = {"【訓練・試験】", "【訓練/試験】", "【試験】"};
-                for (const auto prefix : trainingPrefixes)
-                    if (title.starts_with(prefix))
-                        title.remove_prefix(prefix.size());
-                hasQzssHighlights |= colorText(title, priorityColor(page.titlePriority));
-            }
-
-            constexpr std::string_view typeLabels[] = {"緊急地震速報", "地震情報（震源）", "地震情報（震度）",
-                                                       "南海トラフ地震臨時情報", "津波情報", "北西太平洋津波情報",
-                                                       "火山情報", "降灰予報", "気象情報", "洪水情報", "台風情報",
-                                                       "海洋情報", "防災気象情報"};
-            for (const auto type : typeLabels) {
-                const bool isWarningTitle = std::any_of(warningPages.begin(), warningPages.end(), [&](const auto &page) {
-                    return page.title.find(type) != std::string::npos;
-                });
-                if (!isWarningTitle)
-                    hasQzssHighlights |= colorText(type, typeColor);
-            }
-
-            constexpr std::string_view fieldLabels[] = {"震源 ", "規模 ", "震度", "長周期地震動階級 ", "発生 ",
-                                                        "震源座標 ", "津波発生可能性 ", "基準時刻", "大きさ ", "強さ ",
-                                                        "中心気圧 ", "最大風速 ", "最大瞬間風速 ", "台風中心 ", "重大度 ",
-                                                        "発生見込み ", "継続見込み ", "主範囲中心 ", "追加範囲中心 ",
-                                                        "長半径 "};
-            for (const auto label : fieldLabels) {
-                bool partOfHeading = false;
-                for (const auto type : typeLabels)
-                    partOfHeading |= type.find(label) != std::string_view::npos;
-                for (const auto &page : warningPages)
-                    partOfHeading |= page.title.find(label) != std::string::npos;
-                if (!partOfHeading)
-                    hasQzssHighlights |= colorText(label, typeColor);
+            const std::string_view renderedText = displayText.empty() ? std::string_view(entry.text)
+                                                                      : std::string_view(displayText);
+            if (!priorityTag.empty() && entry.bodyOffset <= renderedText.size()) {
+                const auto renderedBody = renderedText.substr(entry.bodyOffset);
+                const auto firstTitleEnd = renderedBody.find('\n');
+                const auto secondTitleEnd = firstTitleEnd == std::string_view::npos
+                                                ? std::string_view::npos
+                                                : renderedBody.find('\n', firstTitleEnd + 1);
+                const auto titleLength = secondTitleEnd == std::string_view::npos ? renderedBody.size() : secondTitleEnd;
+                if (titleLength > 0) {
+                    hasPriorityTitle = true;
+                    priorityTimestamp.assign(renderedText.substr(0, entry.bodyOffset));
+                    priorityTitle.assign(renderedBody.substr(0, titleLength));
+                    if (secondTitleEnd != std::string_view::npos) {
+                        size_t bodyStart = secondTitleEnd;
+                        while (bodyStart < renderedBody.size() && renderedBody[bodyStart] == '\n')
+                            ++bodyStart;
+                        priorityBody.assign(renderedBody.substr(bodyStart));
+                    }
+                    priorityBackground = priorityColor(priority);
+                    priorityTextColor = lv_color_white();
+                }
             }
             buf = displayText.empty() ? buf : displayText.c_str();
         }
@@ -7362,10 +7332,6 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
     } else {
         add_style_new_message_style(textLabel);
     }
-#if defined(HAS_QZSS_DCR)
-    if (hasQzssHighlights)
-        lv_label_set_recolor(textLabel, true);
-#endif
 #if defined(HAS_QZSS_DCR)
     if (hasChatMap) {
         auto *mapData = new ChatMap(std::move(chatMap));
@@ -7419,13 +7385,65 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
 #endif
     // The thicker focus border takes space from the padding so the text stays in place.
     lv_obj_set_style_pad_all(textLabel, entry.sent ? 1 : 0, LV_PART_MAIN | LV_STATE_FOCUS_KEY);
-    lv_label_set_text(textLabel, buf);
+    auto setNormalMessageText = [&] {
+        lv_label_set_text(textLabel, buf);
+        const int32_t horizontalSpace = lv_obj_get_style_space_left(textLabel, LV_PART_MAIN) +
+                                        lv_obj_get_style_space_right(textLabel, LV_PART_MAIN);
+        // With LV_SIZE_CONTENT, LVGL measures wrapping before subtracting padding and borders.
+        if (lv_obj_get_self_width(textLabel) + horizontalSpace >= maxBubbleWidth)
+            lv_obj_set_width(textLabel, maxBubbleWidth);
+    };
+#if defined(HAS_QZSS_DCR)
+    if (hasPriorityTitle) {
+        lv_obj_set_flex_flow(textLabel, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(textLabel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
-    const int32_t horizontalSpace =
-        lv_obj_get_style_space_left(textLabel, LV_PART_MAIN) + lv_obj_get_style_space_right(textLabel, LV_PART_MAIN);
-    // With LV_SIZE_CONTENT, LVGL measures wrapping before subtracting padding and borders.
-    if (lv_obj_get_self_width(textLabel) + horizontalSpace >= maxBubbleWidth)
-        lv_obj_set_width(textLabel, maxBubbleWidth);
+        auto addMessagePart = [&](const std::string &partText) {
+            if (partText.empty())
+                return static_cast<lv_obj_t *>(nullptr);
+            lv_obj_t *part = lv_label_create(textLabel);
+            lv_obj_set_height(part, LV_SIZE_CONTENT);
+            lv_obj_add_flag(part, LV_OBJ_FLAG_EVENT_BUBBLE);
+            lv_label_set_long_mode(part, LV_LABEL_LONG_WRAP);
+#if defined(MESHTASTIC_DEVICE_UI_JAPANESE_FONT)
+            lv_obj_set_style_text_font(part, messageFont, LV_PART_MAIN | LV_STATE_DEFAULT);
+#endif
+            lv_label_set_text(part, partText.c_str());
+            return part;
+        };
+
+        lv_label_set_text(textLabel, "");
+        lv_obj_t *timestampLabel = addMessagePart(priorityTimestamp);
+        lv_obj_t *titleLabel = addMessagePart(priorityTitle);
+        lv_obj_t *bodyLabel = addMessagePart(priorityBody);
+        lv_obj_set_style_bg_color(titleLabel, lv_color_hex(priorityBackground), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_bg_opa(titleLabel, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_text_color(titleLabel, priorityTextColor, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_border_width(titleLabel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_radius(titleLabel, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_left(titleLabel, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_right(titleLabel, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_top(titleLabel, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_pad_bottom(titleLabel, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+        lv_obj_update_layout(textLabel);
+        const int32_t horizontalSpace =
+            lv_obj_get_style_space_left(textLabel, LV_PART_MAIN) + lv_obj_get_style_space_right(textLabel, LV_PART_MAIN);
+        const int32_t naturalWidth = lv_obj_get_self_width(textLabel) + horizontalSpace;
+        lv_obj_set_width(textLabel, std::min(naturalWidth, maxBubbleWidth));
+        lv_obj_update_layout(textLabel);
+        const int32_t contentWidth = lv_obj_get_content_width(textLabel);
+        if (timestampLabel)
+            lv_obj_set_width(timestampLabel, contentWidth);
+        lv_obj_set_width(titleLabel, contentWidth);
+        if (bodyLabel)
+            lv_obj_set_width(bodyLabel, contentWidth);
+    } else {
+        setNormalMessageText();
+    }
+#else
+    setNormalMessageText();
+#endif
 
     switch (entry.status) {
     case LogMessage::eHeard:
