@@ -68,6 +68,10 @@
 #include <sstream>
 #include <time.h>
 #include <vector>
+#if defined(ARDUINO_ARCH_ESP32)
+#include "esp_attr.h"
+#include "esp_system.h"
+#endif
 
 static char configuredRingtone[231] = {};
 static char alertRingtoneDialogOriginal[231] = {};
@@ -345,6 +349,40 @@ enum ScrollDirection {
 };
 
 extern const char *firmware_version;
+
+#if defined(ARDUINO_ARCH_ESP32)
+static RTC_DATA_ATTR uint32_t resetDiagnosticsBootCount = 0;
+
+static const char *resetReasonName(esp_reset_reason_t reason)
+{
+    switch (reason) {
+    case ESP_RST_UNKNOWN:
+        return "UNKNOWN";
+    case ESP_RST_POWERON:
+        return "POWER_ON";
+    case ESP_RST_EXT:
+        return "EXTERNAL";
+    case ESP_RST_SW:
+        return "SOFTWARE";
+    case ESP_RST_PANIC:
+        return "PANIC";
+    case ESP_RST_INT_WDT:
+        return "INT_WATCHDOG";
+    case ESP_RST_TASK_WDT:
+        return "TASK_WATCHDOG";
+    case ESP_RST_WDT:
+        return "WATCHDOG";
+    case ESP_RST_DEEPSLEEP:
+        return "DEEP_SLEEP";
+    case ESP_RST_BROWNOUT:
+        return "BROWNOUT";
+    case ESP_RST_SDIO:
+        return "SDIO";
+    default:
+        return "OTHER";
+    }
+}
+#endif
 
 TFTView_320x240 *TFTView_320x240::gui = nullptr;
 lv_obj_t *TFTView_320x240::spinnerButton = nullptr;
@@ -877,6 +915,7 @@ bool TFTView_320x240::setupUIConfig(const meshtastic_DeviceUIConfig &uiconfig)
         dispatcher.registerHandler(input_policy::UICommand::LeaveEditMode, [](const input_policy::CommandPayload &) {});
     }
 
+    showResetDiagnostics();
     lv_display_trigger_activity(NULL);
     return true;
 }
@@ -889,6 +928,87 @@ void TFTView_320x240::updateBootMessage(const char *msg)
 {
     if (msg)
         lv_label_set_text(objects.firmware_label, msg);
+}
+
+void TFTView_320x240::showResetDiagnostics()
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    if (resetDiagnosticsShown)
+        return;
+    resetDiagnosticsShown = true;
+
+    const uint32_t bootCount = ++resetDiagnosticsBootCount;
+    const esp_reset_reason_t reason = esp_reset_reason();
+    if (reason == ESP_RST_POWERON || reason == ESP_RST_DEEPSLEEP)
+        return;
+
+    const int32_t width = std::min<int32_t>(lv_display_get_horizontal_resolution(displaydriver->getDisplay()) - 24, 296);
+    const int32_t height = std::min<int32_t>(lv_display_get_vertical_resolution(displaydriver->getDisplay()) - 24, 190);
+    if (width < 180 || height < 120)
+        return;
+
+    char details[128];
+    lv_snprintf(details, sizeof(details), "Reset: %s (%d)\nBoot count: %lu\nFirmware: %s", resetReasonName(reason),
+                static_cast<int>(reason), static_cast<unsigned long>(bootCount),
+                firmware_version ? firmware_version : "unknown");
+
+    resetDiagnosticsPanel = lv_obj_create(lv_layer_top());
+    if (!resetDiagnosticsPanel)
+        return;
+    lv_obj_remove_style_all(resetDiagnosticsPanel);
+    lv_obj_set_size(resetDiagnosticsPanel, width, height);
+    lv_obj_center(resetDiagnosticsPanel);
+    lv_obj_set_style_bg_color(resetDiagnosticsPanel, lv_color_hex(0x111B2B), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(resetDiagnosticsPanel, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(resetDiagnosticsPanel, lv_color_hex(0xF0A52B), LV_PART_MAIN);
+    lv_obj_set_style_border_width(resetDiagnosticsPanel, 2, LV_PART_MAIN);
+    lv_obj_set_style_radius(resetDiagnosticsPanel, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(resetDiagnosticsPanel, 12, LV_PART_MAIN);
+    lv_obj_clear_flag(resetDiagnosticsPanel, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *title = lv_label_create(resetDiagnosticsPanel);
+    lv_label_set_text(title, "Unexpected reset");
+    lv_obj_set_style_text_color(title, lv_color_hex(0xFFD27A), LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    lv_obj_t *body = lv_label_create(resetDiagnosticsPanel);
+    lv_label_set_text(body, details);
+    lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(body, width - 36);
+    lv_obj_set_style_text_color(body, lv_color_white(), LV_PART_MAIN);
+    lv_obj_align(body, LV_ALIGN_TOP_LEFT, 0, 30);
+
+    resetDiagnosticsCloseButton = lv_button_create(resetDiagnosticsPanel);
+    lv_obj_set_size(resetDiagnosticsCloseButton, 100, 36);
+    lv_obj_align(resetDiagnosticsCloseButton, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    lv_obj_t *closeLabel = lv_label_create(resetDiagnosticsCloseButton);
+    lv_label_set_text(closeLabel, "Close");
+    lv_obj_center(closeLabel);
+    lv_obj_add_event_cb(
+        resetDiagnosticsCloseButton,
+        [](lv_event_t *event) {
+            auto *view = static_cast<TFTView_320x240 *>(lv_event_get_user_data(event));
+            view->dismissResetDiagnostics();
+        },
+        LV_EVENT_CLICKED, this);
+
+    lv_group_add_obj(groups.mainButtons, resetDiagnosticsCloseButton);
+    setInputGroup(groups.mainButtons, false);
+    lv_group_focus_obj(resetDiagnosticsCloseButton);
+#endif
+}
+
+void TFTView_320x240::dismissResetDiagnostics()
+{
+    if (resetDiagnosticsCloseButton) {
+        lv_group_remove_obj(resetDiagnosticsCloseButton);
+        resetDiagnosticsCloseButton = nullptr;
+    }
+    if (resetDiagnosticsPanel) {
+        lv_obj_delete(resetDiagnosticsPanel);
+        resetDiagnosticsPanel = nullptr;
+    }
+    restoreActivePanelFocus();
 }
 
 static constexpr struct PagerTimezoneOption {

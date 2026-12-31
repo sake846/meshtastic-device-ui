@@ -301,6 +301,8 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
     void showActivePanel(lv_obj_t *b, lv_obj_t *p, lv_obj_t *tp);
     void focusActivePanel(void);
     void restoreActivePanelFocus(void);
+    void showResetDiagnostics(void);
+    void dismissResetDiagnostics(void);
     void restoreGroupFocus(lv_group_t *group, lv_obj_t *obj);
     lv_obj_t *activeSettingsPanel(void) const;
     void setPanelInputContext(void);
@@ -627,4 +629,7 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
     bool mapFilterPublicationValid = false;
     bool virtualNodeListInputVisibilityKnown = false;
     bool virtualNodeListInputHadVisibleNodes = false;
+    lv_obj_t *resetDiagnosticsPanel = nullptr;
+    lv_obj_t *resetDiagnosticsCloseButton = nullptr;
+    bool resetDiagnosticsShown = false;
 };
