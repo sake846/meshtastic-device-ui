@@ -121,9 +121,9 @@ template <class LGFX> void LGFXDriver<LGFX>::task_handler(void)
         const bool forced = forcedWakeup.exchange(false);
         const bool screenTimedOut = screenTimeout > 0 &&
                                     screenTimeout > lv_display_get_inactive_time(lv_display_get_default());
-        if (forced || (!manuallyBlanked && screenTimedOut)) {
+        if (forced || (!this->manuallyBlanked && screenTimedOut)) {
             if (forced)
-                manuallyBlanked = false;
+                this->manuallyBlanked = false;
             if (screenOffAnimationUsesScreenSaving)
                 DisplayDriver::view->screenSaving(false);
             else

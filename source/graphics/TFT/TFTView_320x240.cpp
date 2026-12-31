@@ -8814,6 +8814,7 @@ static void updateCrtScreenOffAnimation(lv_timer_t *timer)
     }
 
     const int32_t lineY = (animation->height - crtLineHeight) / 2;
+    constexpr lv_opa_t crtLineOpacity = static_cast<lv_opa_t>(LV_OPA_70 + (LV_OPA_80 - LV_OPA_70) / 2);
     if (elapsed < crtVerticalDurationMs) {
         const float progress = static_cast<float>(elapsed) / crtVerticalDurationMs;
         const int32_t visibleHeight = std::max<int32_t>(
@@ -8827,7 +8828,7 @@ static void updateCrtScreenOffAnimation(lv_timer_t *timer)
         const float lineProgress = std::clamp((progress - 0.82f) / 0.18f, 0.0f, 1.0f);
         lv_obj_set_pos(animation->line, 0, lineY);
         lv_obj_set_size(animation->line, animation->width, lineProgress > 0.0f ? crtLineHeight : 0);
-        lv_obj_set_style_bg_opa(animation->line, static_cast<lv_opa_t>(LV_OPA_75 * lineProgress), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(animation->line, static_cast<lv_opa_t>(crtLineOpacity * lineProgress), LV_PART_MAIN);
     } else if (elapsed < crtVerticalDurationMs + crtHorizontalDurationMs) {
         const float progress = static_cast<float>(elapsed - crtVerticalDurationMs) / crtHorizontalDurationMs;
         const int32_t visibleWidth = std::max<int32_t>(
@@ -8841,7 +8842,7 @@ static void updateCrtScreenOffAnimation(lv_timer_t *timer)
                    crtLineHeight);
         lv_obj_set_pos(animation->line, sideWidth, lineY);
         lv_obj_set_size(animation->line, visibleWidth, crtLineHeight);
-        lv_obj_set_style_bg_opa(animation->line, LV_OPA_75, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(animation->line, crtLineOpacity, LV_PART_MAIN);
     } else {
         const float progress = static_cast<float>(elapsed - crtVerticalDurationMs - crtHorizontalDurationMs) /
                                crtDotDurationMs;
@@ -8855,7 +8856,7 @@ static void updateCrtScreenOffAnimation(lv_timer_t *timer)
                    crtLineHeight);
         lv_obj_set_pos(animation->line, sideWidth, lineY);
         lv_obj_set_size(animation->line, visibleWidth, crtLineHeight);
-        lv_obj_set_style_bg_opa(animation->line, static_cast<lv_opa_t>(LV_OPA_75 * (1.0f - progress)), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(animation->line, static_cast<lv_opa_t>(crtLineOpacity * (1.0f - progress)), LV_PART_MAIN);
     }
 }
 
