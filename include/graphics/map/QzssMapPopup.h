@@ -2,6 +2,7 @@
 
 #include "graphics/map/QzssMapGeometry.h"
 #include <cstdint>
+#include <functional>
 #include <span>
 
 class IStorage;
@@ -40,4 +41,6 @@ inline std::string drawWarning(const WarningPage &page, uint16_t *pixels, int wi
 bool ownsInputGroup(const lv_group_t *group);
 void showPopup(std::vector<Location> locations, IStorage *storage, std::vector<WarningPage> warnings = {},
                std::string issued = {}, bool showAggregationNotice = false);
+void showReportPopup(std::function<ReportMap()> loadReport, IStorage *storage, std::string issued,
+                     bool showAggregationNotice = false);
 }

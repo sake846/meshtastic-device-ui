@@ -7527,33 +7527,41 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
             if (selected.bodyOffset > selected.text.size())
                 return;
             const auto body = std::string_view(selected.text.data(), selected.text.size()).substr(selected.bodyOffset);
-            QzssMap::ReportMap data;
-            data.issued = QzssMap::issueTime(body);
-            data.training = body.starts_with("【訓練・試験】");
             const auto &entries = history->second;
             const size_t first = entries.size() > ChatHistory::window ? entries.size() - ChatHistory::window : 0;
-            const bool showAggregationNotice = !data.issued.empty() && source.entryIndex < first;
-            if (data.issued.empty() || showAggregationNotice) {
-                data.addReport(body);
-            } else {
-                // Rebuild in arrival order from the latest chat window.
-                for (size_t i = first; i < entries.size(); ++i) {
-                    const auto &entry = entries.at(i);
-                    if (entry.bodyOffset <= entry.text.size())
-                        data.addReport(std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset));
+            const auto issued = QzssMap::issueTime(body);
+            const bool showAggregationNotice = !issued.empty() && source.entryIndex < first;
+            auto *view = THIS;
+            const auto container = source.container;
+            const auto entryIndex = source.entryIndex;
+            QzssMap::showReportPopup([view, container, entryIndex] {
+                QzssMap::ReportMap data;
+                const auto history = view->chatHistories.find(container);
+                if (history == view->chatHistories.end() || entryIndex >= history->second.size())
+                    return data;
+                const auto &entries = history->second;
+                const auto &selected = entries.at(entryIndex);
+                if (selected.bodyOffset > selected.text.size())
+                    return data;
+                const auto body = std::string_view(selected.text.data(), selected.text.size()).substr(selected.bodyOffset);
+                data.issued = QzssMap::issueTime(body);
+                data.training = body.starts_with("【訓練・試験】");
+                const size_t first = entries.size() > ChatHistory::window ? entries.size() - ChatHistory::window : 0;
+                if (data.issued.empty() || entryIndex < first) {
+                    data.addReport(body);
+                } else {
+                    for (size_t i = first; i < entries.size(); ++i) {
+                        const auto &entry = entries.at(i);
+                        if (entry.bodyOffset <= entry.text.size())
+                            data.addReport(std::string_view(entry.text.data(), entry.text.size()).substr(entry.bodyOffset));
+                    }
                 }
-            }
-            if (data.locations.empty() && data.warnings.empty())
-                return;
-            if (THIS->hasPosition && QzssMap::validCoordinates(THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7))
-                data.locations.push_back({THIS->myLatitude * 1e-7, THIS->myLongitude * 1e-7, "Here", true});
-            if (data.warnings.empty() && !THIS->map) {
-                THIS->loadMap();
-                if (THIS->activePanel != objects.map_panel)
-                    lv_obj_add_flag(objects.map_panel, LV_OBJ_FLAG_HIDDEN);
-            }
-            QzssMap::showPopup(std::move(data.locations), THIS->storage, std::move(data.warnings), std::move(data.issued),
-                               showAggregationNotice);
+                if (data.locations.empty() && data.warnings.empty())
+                    return data;
+                if (view->hasPosition && QzssMap::validCoordinates(view->myLatitude * 1e-7, view->myLongitude * 1e-7))
+                    data.locations.push_back({view->myLatitude * 1e-7, view->myLongitude * 1e-7, "Here", true});
+                return data;
+            }, THIS->storage, std::string(issued), showAggregationNotice);
         }, LV_EVENT_CLICKED, mapData);
         lv_obj_add_event_cb(textLabel, [](lv_event_t *event) {
             delete static_cast<ChatMap *>(lv_event_get_user_data(event));
