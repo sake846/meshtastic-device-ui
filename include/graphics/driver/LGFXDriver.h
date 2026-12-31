@@ -60,6 +60,8 @@ template <class LGFX> class LGFXDriver : public TFTDriver<LGFX>
     uint32_t screenTimeout;
     uint32_t lastBrightness;
     bool powerSaving;
+    bool screenOffAnimationPending;
+    bool screenOffAnimationUsesScreenSaving;
     std::atomic<bool> forcedWakeup;
 
   private:
@@ -83,8 +85,8 @@ template <class LGFX> LGFX *LGFXDriver<LGFX>::lgfx = nullptr;
 template <class LGFX>
 LGFXDriver<LGFX>::LGFXDriver(uint16_t width, uint16_t height)
     : TFTDriver<LGFX>(lgfx ? lgfx : new LGFX, width, height), screenTimeout(defaultScreenTimeout),
-      lastBrightness(defaultBrightness), powerSaving(false), forcedWakeup(false), bufsize(0), buf1(nullptr), buf2(nullptr),
-      calibrating(false)
+      lastBrightness(defaultBrightness), powerSaving(false), screenOffAnimationPending(false),
+      screenOffAnimationUsesScreenSaving(false), forcedWakeup(false), bufsize(0), buf1(nullptr), buf2(nullptr), calibrating(false)
 {
     lgfx = this->tft;
 }
@@ -92,8 +94,8 @@ LGFXDriver<LGFX>::LGFXDriver(uint16_t width, uint16_t height)
 template <class LGFX>
 LGFXDriver<LGFX>::LGFXDriver(const DisplayDriverConfig &cfg)
     : TFTDriver<LGFX>(lgfx ? lgfx : new LGFX(cfg), cfg.width(), cfg.height()), screenTimeout(defaultScreenTimeout),
-      lastBrightness(defaultBrightness), powerSaving(false), forcedWakeup(false), bufsize(0), buf1(nullptr), buf2(nullptr),
-      calibrating(false)
+      lastBrightness(defaultBrightness), powerSaving(false), screenOffAnimationPending(false),
+      screenOffAnimationUsesScreenSaving(false), forcedWakeup(false), bufsize(0), buf1(nullptr), buf2(nullptr), calibrating(false)
 {
     lgfx = this->tft;
 }
@@ -110,11 +112,52 @@ template <class LGFX> bool LGFXDriver<LGFX>::hasTouch(void)
 template <class LGFX> void LGFXDriver<LGFX>::task_handler(void)
 {
 #ifdef DISPLAY_POWER_BUTTON_ONLY
-    if (!powerSaving && forcedWakeup.exchange(false)) {
+    if (!screenOffAnimationPending && !powerSaving && forcedWakeup.exchange(false)) {
         this->manuallyBlanked = false;
         lv_display_trigger_activity(this->display);
     }
 #endif
+    if (screenOffAnimationPending) {
+        const bool forced = forcedWakeup.exchange(false);
+        const bool screenTimedOut = screenTimeout > 0 &&
+                                    screenTimeout > lv_display_get_inactive_time(lv_display_get_default());
+        if (forced || (!manuallyBlanked && screenTimedOut)) {
+            if (forced)
+                manuallyBlanked = false;
+            if (screenOffAnimationUsesScreenSaving)
+                DisplayDriver::view->screenSaving(false);
+            else
+                DisplayDriver::view->blankScreen(false);
+            screenOffAnimationPending = false;
+            screenOffAnimationUsesScreenSaving = false;
+            lv_display_trigger_activity(this->display);
+        } else if (!DisplayDriver::view->isScreenOffAnimationRunning()) {
+            if (hasLight())
+                lgfx->setBrightness(0);
+#ifdef DISPLAY_POWER_BUTTON_ONLY
+            DisplayDriver::view->getInputDriver()->prepareSleep();
+            if (auto *keyboard = DisplayDriver::view->getInputDriver()->getKeyboard())
+                lv_indev_enable(keyboard, false);
+#endif
+            if (hasTouch() && hasButton()) {
+                ILOG_DEBUG("disable touch, enable button input");
+                lv_indev_enable(DisplayDriver::touch, false);
+                lv_indev_enable(InputDriver::instance()->getButton(), true);
+            }
+            {
+                ISpiLock::Guard bus;
+                lgfx->sleep();
+                lgfx->powerSaveOn();
+            }
+            powerSaving = true;
+            forcedWakeup = false;
+            screenOffAnimationPending = false;
+            screenOffAnimationUsesScreenSaving = false;
+        }
+        if (!calibrating)
+            DisplayDriver::task_handler();
+        return;
+    }
     // handle display timeout
     if (this->manuallyBlanked || (screenTimeout > 0 && lv_display_get_inactive_time(lv_display_get_default()) > screenTimeout) ||
         powerSaving || (DisplayDriver::view->isScreenLocked())) {
@@ -123,30 +166,36 @@ template <class LGFX> void LGFXDriver<LGFX>::task_handler(void)
             DisplayDriver::view->getInputDriver()->hasKeyboardDevice() || hasButton()) {
             if (hasLight()) {
                 if (!powerSaving) {
-                    // dim display brightness slowly down
-                    uint32_t brightness = lgfx->getBrightness();
-                    if (brightness > 0) {
-                        lgfx->setBrightness(brightness - 1);
-                    } else {
-                        ILOG_INFO("enter powersave");
+                    if (DisplayDriver::view->supportsScreenOffAnimation()) {
                         DisplayDriver::view->screenSaving(true);
+                        screenOffAnimationPending = true;
+                        screenOffAnimationUsesScreenSaving = true;
+                    } else {
+                        // dim display brightness slowly down
+                        uint32_t brightness = lgfx->getBrightness();
+                        if (brightness > 0) {
+                            lgfx->setBrightness(brightness - 1);
+                        } else {
+                            ILOG_INFO("enter powersave");
+                            DisplayDriver::view->screenSaving(true);
 #ifdef DISPLAY_POWER_BUTTON_ONLY
-                        DisplayDriver::view->getInputDriver()->prepareSleep();
-                        if (auto *keyboard = DisplayDriver::view->getInputDriver()->getKeyboard())
-                            lv_indev_enable(keyboard, false);
+                            DisplayDriver::view->getInputDriver()->prepareSleep();
+                            if (auto *keyboard = DisplayDriver::view->getInputDriver()->getKeyboard())
+                                lv_indev_enable(keyboard, false);
 #endif
-                        if (hasTouch() && hasButton()) {
-                            ILOG_DEBUG("disable touch, enable button input");
-                            lv_indev_enable(DisplayDriver::touch, false);
-                            lv_indev_enable(InputDriver::instance()->getButton(), true);
+                            if (hasTouch() && hasButton()) {
+                                ILOG_DEBUG("disable touch, enable button input");
+                                lv_indev_enable(DisplayDriver::touch, false);
+                                lv_indev_enable(InputDriver::instance()->getButton(), true);
+                            }
+                            {
+                                ISpiLock::Guard bus;
+                                lgfx->sleep();
+                                lgfx->powerSaveOn();
+                            }
+                            powerSaving = true;
+                            forcedWakeup = false;
                         }
-                        {
-                            ISpiLock::Guard bus;
-                            lgfx->sleep();
-                            lgfx->powerSaveOn();
-                        }
-                        powerSaving = true;
-                        forcedWakeup = false;
                     }
                 }
                 if (powerSaving) {
@@ -214,20 +263,31 @@ template <class LGFX> void LGFXDriver<LGFX>::task_handler(void)
             // no BL pin defined to control brightness, so show blank screen instead
             else {
                 if (!powerSaving) {
+                    if (DisplayDriver::view->supportsScreenOffAnimation()) {
 #ifdef DISPLAY_POWER_BUTTON_ONLY
-                    DisplayDriver::view->screenSaving(true);
-                    DisplayDriver::view->getInputDriver()->prepareSleep();
-                    if (auto *keyboard = DisplayDriver::view->getInputDriver()->getKeyboard())
-                        lv_indev_enable(keyboard, false);
+                        DisplayDriver::view->screenSaving(true);
+                        screenOffAnimationUsesScreenSaving = true;
 #else
-                    DisplayDriver::view->blankScreen(true);
+                        DisplayDriver::view->blankScreen(true);
+                        screenOffAnimationUsesScreenSaving = false;
 #endif
-                    {
-                        ISpiLock::Guard bus;
-                        lgfx->sleep();
-                        lgfx->powerSaveOn();
+                        screenOffAnimationPending = true;
+                    } else {
+#ifdef DISPLAY_POWER_BUTTON_ONLY
+                        DisplayDriver::view->screenSaving(true);
+                        DisplayDriver::view->getInputDriver()->prepareSleep();
+                        if (auto *keyboard = DisplayDriver::view->getInputDriver()->getKeyboard())
+                            lv_indev_enable(keyboard, false);
+#else
+                        DisplayDriver::view->blankScreen(true);
+#endif
+                        {
+                            ISpiLock::Guard bus;
+                            lgfx->sleep();
+                            lgfx->powerSaveOn();
+                        }
+                        powerSaving = true;
                     }
-                    powerSaving = true;
                 }
                 const bool forced = forcedWakeup.exchange(false);
                 if (forced
@@ -235,6 +295,8 @@ template <class LGFX> void LGFXDriver<LGFX>::task_handler(void)
                     || screenTimeout > lv_display_get_inactive_time(lv_display_get_default())
 #endif
                 ) {
+                    screenOffAnimationPending = false;
+                    screenOffAnimationUsesScreenSaving = false;
                     if (forced)
                         this->manuallyBlanked = false;
 #ifdef DISPLAY_POWER_BUTTON_ONLY

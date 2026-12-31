@@ -8739,6 +8739,167 @@ void TFTView_320x240::notifyShutdown(void)
     messageAlert(_("Shutting down ..."), true);
 }
 
+namespace {
+constexpr uint32_t crtVerticalDurationMs = 170;
+constexpr uint32_t crtHorizontalDurationMs = 115;
+constexpr uint32_t crtDotDurationMs = 80;
+constexpr int32_t crtLineHeight = 2;
+
+struct CrtScreenOffAnimation
+{
+    lv_timer_t *timer = nullptr;
+    lv_obj_t *top = nullptr;
+    lv_obj_t *bottom = nullptr;
+    lv_obj_t *left = nullptr;
+    lv_obj_t *right = nullptr;
+    lv_obj_t *line = nullptr;
+    int32_t width = 0;
+    int32_t height = 0;
+    uint32_t startedAt = 0;
+};
+
+CrtScreenOffAnimation crtScreenOffAnimation;
+
+static lv_obj_t *createCrtMask(lv_obj_t *screen)
+{
+    lv_obj_t *mask = lv_obj_create(screen);
+    if (!mask)
+        return nullptr;
+    lv_obj_remove_style_all(mask);
+    lv_obj_clear_flag(mask, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(mask, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(mask, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(mask, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(mask, 0, LV_PART_MAIN);
+    lv_obj_set_size(mask, 0, 0);
+    return mask;
+}
+
+static void setCrtMask(lv_obj_t *mask, int32_t x, int32_t y, int32_t width, int32_t height)
+{
+    lv_obj_set_pos(mask, x, y);
+    lv_obj_set_size(mask, std::max<int32_t>(0, width), std::max<int32_t>(0, height));
+}
+
+static void clearCrtScreenOffAnimation()
+{
+    if (crtScreenOffAnimation.timer) {
+        lv_timer_t *timer = crtScreenOffAnimation.timer;
+        crtScreenOffAnimation.timer = nullptr;
+        lv_timer_delete(timer);
+    }
+    for (lv_obj_t *mask : {crtScreenOffAnimation.top, crtScreenOffAnimation.bottom, crtScreenOffAnimation.left,
+                           crtScreenOffAnimation.right, crtScreenOffAnimation.line}) {
+        if (mask)
+            lv_obj_delete(mask);
+    }
+    crtScreenOffAnimation = {};
+}
+
+static float crtEaseOut(float progress)
+{
+    const float remaining = 1.0f - progress;
+    return 1.0f - remaining * remaining * remaining;
+}
+
+static void updateCrtScreenOffAnimation(lv_timer_t *timer)
+{
+    auto *animation = static_cast<CrtScreenOffAnimation *>(lv_timer_get_user_data(timer));
+    const uint32_t elapsed = lv_tick_elaps(animation->startedAt);
+    const uint32_t totalDuration = crtVerticalDurationMs + crtHorizontalDurationMs + crtDotDurationMs;
+    if (elapsed >= totalDuration) {
+        clearCrtScreenOffAnimation();
+        lv_screen_load_anim(objects.blank_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
+        return;
+    }
+
+    const int32_t lineY = (animation->height - crtLineHeight) / 2;
+    if (elapsed < crtVerticalDurationMs) {
+        const float progress = static_cast<float>(elapsed) / crtVerticalDurationMs;
+        const int32_t visibleHeight = std::max<int32_t>(
+            crtLineHeight, std::lround(animation->height - (animation->height - crtLineHeight) * crtEaseOut(progress)));
+        const int32_t coverHeight = (animation->height - visibleHeight) / 2;
+        setCrtMask(animation->top, 0, 0, animation->width, coverHeight);
+        setCrtMask(animation->bottom, 0, animation->height - coverHeight, animation->width, coverHeight);
+        setCrtMask(animation->left, 0, lineY, 0, crtLineHeight);
+        setCrtMask(animation->right, animation->width, lineY, 0, crtLineHeight);
+
+        const float lineProgress = std::clamp((progress - 0.82f) / 0.18f, 0.0f, 1.0f);
+        lv_obj_set_pos(animation->line, 0, lineY);
+        lv_obj_set_size(animation->line, animation->width, lineProgress > 0.0f ? crtLineHeight : 0);
+        lv_obj_set_style_bg_opa(animation->line, static_cast<lv_opa_t>(LV_OPA_75 * lineProgress), LV_PART_MAIN);
+    } else if (elapsed < crtVerticalDurationMs + crtHorizontalDurationMs) {
+        const float progress = static_cast<float>(elapsed - crtVerticalDurationMs) / crtHorizontalDurationMs;
+        const int32_t visibleWidth = std::max<int32_t>(
+            crtLineHeight, std::lround(animation->width - (animation->width - crtLineHeight) * crtEaseOut(progress)));
+        const int32_t sideWidth = (animation->width - visibleWidth) / 2;
+        const int32_t coverHeight = (animation->height - crtLineHeight) / 2;
+        setCrtMask(animation->top, 0, 0, animation->width, coverHeight);
+        setCrtMask(animation->bottom, 0, animation->height - coverHeight, animation->width, coverHeight);
+        setCrtMask(animation->left, 0, lineY, sideWidth, crtLineHeight);
+        setCrtMask(animation->right, sideWidth + visibleWidth, lineY, animation->width - sideWidth - visibleWidth,
+                   crtLineHeight);
+        lv_obj_set_pos(animation->line, sideWidth, lineY);
+        lv_obj_set_size(animation->line, visibleWidth, crtLineHeight);
+        lv_obj_set_style_bg_opa(animation->line, LV_OPA_75, LV_PART_MAIN);
+    } else {
+        const float progress = static_cast<float>(elapsed - crtVerticalDurationMs - crtHorizontalDurationMs) /
+                               crtDotDurationMs;
+        const int32_t visibleWidth = std::max<int32_t>(1, std::lround(crtLineHeight * (1.0f - progress)));
+        const int32_t sideWidth = (animation->width - visibleWidth) / 2;
+        const int32_t coverHeight = (animation->height - crtLineHeight) / 2;
+        setCrtMask(animation->top, 0, 0, animation->width, coverHeight);
+        setCrtMask(animation->bottom, 0, animation->height - coverHeight, animation->width, coverHeight);
+        setCrtMask(animation->left, 0, lineY, sideWidth, crtLineHeight);
+        setCrtMask(animation->right, sideWidth + visibleWidth, lineY, animation->width - sideWidth - visibleWidth,
+                   crtLineHeight);
+        lv_obj_set_pos(animation->line, sideWidth, lineY);
+        lv_obj_set_size(animation->line, visibleWidth, crtLineHeight);
+        lv_obj_set_style_bg_opa(animation->line, static_cast<lv_opa_t>(LV_OPA_75 * (1.0f - progress)), LV_PART_MAIN);
+    }
+}
+
+static void startCrtScreenOffAnimation(lv_obj_t *screen)
+{
+    clearCrtScreenOffAnimation();
+    if (!screen || screen == objects.blank_screen) {
+        lv_screen_load_anim(objects.blank_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
+        return;
+    }
+
+    crtScreenOffAnimation.width = lv_obj_get_width(screen);
+    crtScreenOffAnimation.height = lv_obj_get_height(screen);
+    if (crtScreenOffAnimation.width <= 0 || crtScreenOffAnimation.height < crtLineHeight) {
+        clearCrtScreenOffAnimation();
+        lv_screen_load_anim(objects.blank_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
+        return;
+    }
+
+    crtScreenOffAnimation.top = createCrtMask(screen);
+    crtScreenOffAnimation.bottom = createCrtMask(screen);
+    crtScreenOffAnimation.left = createCrtMask(screen);
+    crtScreenOffAnimation.right = createCrtMask(screen);
+    crtScreenOffAnimation.line = createCrtMask(screen);
+    if (!crtScreenOffAnimation.top || !crtScreenOffAnimation.bottom || !crtScreenOffAnimation.left ||
+        !crtScreenOffAnimation.right || !crtScreenOffAnimation.line) {
+        clearCrtScreenOffAnimation();
+        lv_screen_load_anim(objects.blank_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
+        return;
+    }
+
+    lv_obj_set_style_bg_color(crtScreenOffAnimation.line, lv_color_hex(0xD9EEFF), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(crtScreenOffAnimation.line, 0, LV_PART_MAIN);
+    crtScreenOffAnimation.startedAt = lv_tick_get();
+    crtScreenOffAnimation.timer = lv_timer_create(updateCrtScreenOffAnimation, 16, &crtScreenOffAnimation);
+    if (!crtScreenOffAnimation.timer) {
+        clearCrtScreenOffAnimation();
+        lv_screen_load_anim(objects.blank_screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
+        return;
+    }
+    lv_timer_ready(crtScreenOffAnimation.timer);
+}
+} // namespace
+
 void TFTView_320x240::blankScreen(bool enable)
 {
     ILOG_DEBUG("%s screen (%s)", enable ? "blank" : "unblank", screenLocked ? "locked" : "timeout");
@@ -8746,8 +8907,9 @@ void TFTView_320x240::blankScreen(bool enable)
         pendingFocusRestoreOnMainLoad = false;
         blankedFromLockScreen = objects.lock_screen && lv_screen_active() == objects.lock_screen;
         setInputGroup(groups.mainButtons);
-        lv_screen_load_anim(objects.blank_screen, LV_SCR_LOAD_ANIM_FADE_OUT, 1000, 0, false);
+        startCrtScreenOffAnimation(lv_screen_active());
     } else {
+        clearCrtScreenOffAnimation();
         const bool returnToLockScreen = blankedFromLockScreen || (screenLocked && db.uiConfig.screen_lock);
         blankedFromLockScreen = false;
         if (returnToLockScreen && objects.lock_screen) {
@@ -8769,11 +8931,11 @@ void TFTView_320x240::screenSaving(bool enabled)
         // switch the keyboard indev to mainButtons now; the SCREEN_LOAD_START handler will
         // add blank_screen_button to the group and focus it once the screen starts loading
         setInputGroup(groups.mainButtons);
-        // overlay main screen with blank screen to prevent accidentally pressing buttons
-        lv_screen_load_anim(objects.blank_screen, LV_SCR_LOAD_ANIM_FADE_OUT, 0, 0, false);
+        startCrtScreenOffAnimation(lv_screen_active());
         screenLocked = true;
         screenUnlockRequest = false;
     } else {
+        clearCrtScreenOffAnimation();
 #ifdef DISPLAY_POWER_BUTTON_ONLY
         screenUnlockRequest = true;
 #endif
@@ -8800,6 +8962,11 @@ void TFTView_320x240::screenSaving(bool enabled)
             screenLocked = false;
         }
     }
+}
+
+bool TFTView_320x240::isScreenOffAnimationRunning() const
+{
+    return crtScreenOffAnimation.timer != nullptr;
 }
 
 bool TFTView_320x240::isScreenLocked(void)

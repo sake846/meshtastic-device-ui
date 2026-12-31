@@ -42,6 +42,8 @@ class DeviceGUI
     virtual void blankScreen(bool enable) {}
     // called when display (driver) is doing screen blanking
     virtual void screenSaving(bool enabled) {};
+    virtual bool supportsScreenOffAnimation() const { return false; }
+    virtual bool isScreenOffAnimationRunning() const { return false; }
     // return true if screen view is locked
     virtual bool isScreenLocked(void) { return false; };
 

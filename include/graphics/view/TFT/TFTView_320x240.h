@@ -118,6 +118,8 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
     void notifyShutdown(void) override;
     void blankScreen(bool enable) override;
     void screenSaving(bool enabled) override;
+    bool supportsScreenOffAnimation() const override { return true; }
+    bool isScreenOffAnimationRunning() const override;
     bool isScreenLocked(void) override;
     void newMessage(uint32_t from, uint32_t to, uint8_t ch, const char *msg, uint32_t &msgtime, bool restore = true) override;
     void restoreMessage(const LogMessage &msg) override;
