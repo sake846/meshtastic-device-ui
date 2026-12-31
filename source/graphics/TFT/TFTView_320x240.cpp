@@ -352,6 +352,7 @@ extern const char *firmware_version;
 
 #if defined(ARDUINO_ARCH_ESP32)
 static RTC_DATA_ATTR uint32_t resetDiagnosticsBootCount = 0;
+static RTC_DATA_ATTR bool resetDiagnosticsExpectedSoftwareReset = false;
 
 static const char *resetReasonName(esp_reset_reason_t reason)
 {
@@ -939,7 +940,10 @@ void TFTView_320x240::showResetDiagnostics()
 
     const uint32_t bootCount = ++resetDiagnosticsBootCount;
     const esp_reset_reason_t reason = esp_reset_reason();
-    if (reason == ESP_RST_POWERON || reason == ESP_RST_DEEPSLEEP)
+    const bool expectedSoftwareReset = resetDiagnosticsExpectedSoftwareReset;
+    resetDiagnosticsExpectedSoftwareReset = false;
+    if (reason == ESP_RST_POWERON || reason == ESP_RST_DEEPSLEEP ||
+        (expectedSoftwareReset && reason == ESP_RST_SW))
         return;
 
     const int32_t width = std::min<int32_t>(lv_display_get_horizontal_resolution(displaydriver->getDisplay()) - 24, 296);
@@ -6920,17 +6924,21 @@ void TFTView_320x240::ui_event_ok(lv_event_t *e)
 
             bool alert_message = lv_obj_has_state(objects.settings_alert_buzzer_switch, LV_STATE_CHECKED);
             if ((!config.enabled || !config.alert_message_buzzer) && alert_message) {
-                if (!config.enabled || !config.alert_message_buzzer || !config.use_pwm || !config.use_i2s_as_buzzer) {
-                    config.enabled = true;
-                    config.alert_message_buzzer = true;
-                    config.use_pwm = true;
-                    config.nag_timeout = 0;
 #ifdef USE_I2S_BUZZER
-                    config.use_i2s_as_buzzer = true;
-                    config.use_pwm = false;
+                const bool requiresReboot = !config.enabled || !config.use_i2s_as_buzzer || config.use_pwm;
+#else
+                const bool requiresReboot = !config.enabled || !config.use_pwm;
 #endif
-                }
-                THIS->notifyReboot(true);
+                config.enabled = true;
+                config.alert_message_buzzer = true;
+                config.use_pwm = true;
+                config.nag_timeout = 0;
+#ifdef USE_I2S_BUZZER
+                config.use_i2s_as_buzzer = true;
+                config.use_pwm = false;
+#endif
+                if (requiresReboot)
+                    THIS->notifyReboot(true);
                 notificationConfigChanged = true;
             } else if (!alert_message && config.alert_message_buzzer) {
                 config.alert_message_buzzer = false;
@@ -8797,6 +8805,9 @@ void TFTView_320x240::notifyReboot(bool show)
 {
     messageAlert(_("Rebooting ..."), show);
     if (controller->isStandalone()) {
+#if defined(ARDUINO_ARCH_ESP32)
+        resetDiagnosticsExpectedSoftwareReset = true;
+#endif
         lv_timer_create(timer_event_reboot, 8000, NULL);
     }
 }
