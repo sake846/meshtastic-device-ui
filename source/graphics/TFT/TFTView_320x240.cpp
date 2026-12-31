@@ -947,14 +947,33 @@ void TFTView_320x240::showResetDiagnostics()
     if (width < 180 || height < 120)
         return;
 
+    const std::array<lv_indev_t *, 3> resetDiagnosticsInputs = {inputdriver->getKeyboard(), inputdriver->getPointer(),
+                                                                inputdriver->getEncoder()};
+    resetDiagnosticsPreviousDefaultGroup = lv_group_get_default();
+    for (size_t i = 0; i < resetDiagnosticsInputs.size(); ++i) {
+        resetDiagnosticsPreviousInputGroups[i] = resetDiagnosticsInputs[i] ? lv_indev_get_group(resetDiagnosticsInputs[i])
+                                                                           : nullptr;
+    }
+    resetDiagnosticsGroup = lv_group_create();
+    if (!resetDiagnosticsGroup) {
+        resetDiagnosticsPreviousInputGroups = {};
+        resetDiagnosticsPreviousDefaultGroup = nullptr;
+        return;
+    }
+
     char details[128];
     lv_snprintf(details, sizeof(details), "Reset: %s (%d)\nBoot count: %lu\nFirmware: %s", resetReasonName(reason),
                 static_cast<int>(reason), static_cast<unsigned long>(bootCount),
                 firmware_version ? firmware_version : "unknown");
 
     resetDiagnosticsPanel = lv_obj_create(lv_layer_top());
-    if (!resetDiagnosticsPanel)
+    if (!resetDiagnosticsPanel) {
+        lv_group_delete(resetDiagnosticsGroup);
+        resetDiagnosticsGroup = nullptr;
+        resetDiagnosticsPreviousInputGroups = {};
+        resetDiagnosticsPreviousDefaultGroup = nullptr;
         return;
+    }
     lv_obj_remove_style_all(resetDiagnosticsPanel);
     lv_obj_set_size(resetDiagnosticsPanel, width, height);
     lv_obj_center(resetDiagnosticsPanel);
@@ -979,6 +998,15 @@ void TFTView_320x240::showResetDiagnostics()
     lv_obj_align(body, LV_ALIGN_TOP_LEFT, 0, 30);
 
     resetDiagnosticsCloseButton = lv_button_create(resetDiagnosticsPanel);
+    if (!resetDiagnosticsCloseButton) {
+        lv_obj_delete(resetDiagnosticsPanel);
+        resetDiagnosticsPanel = nullptr;
+        lv_group_delete(resetDiagnosticsGroup);
+        resetDiagnosticsGroup = nullptr;
+        resetDiagnosticsPreviousInputGroups = {};
+        resetDiagnosticsPreviousDefaultGroup = nullptr;
+        return;
+    }
     lv_obj_set_size(resetDiagnosticsCloseButton, 100, 36);
     lv_obj_align(resetDiagnosticsCloseButton, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
     lv_obj_t *closeLabel = lv_label_create(resetDiagnosticsCloseButton);
@@ -992,14 +1020,17 @@ void TFTView_320x240::showResetDiagnostics()
         },
         LV_EVENT_CLICKED, this);
 
-    lv_group_add_obj(groups.mainButtons, resetDiagnosticsCloseButton);
-    setInputGroup(groups.mainButtons, false);
+    lv_group_add_obj(resetDiagnosticsGroup, resetDiagnosticsCloseButton);
+    setInputGroup(resetDiagnosticsGroup, false);
+    lv_group_set_default(resetDiagnosticsPreviousDefaultGroup);
     lv_group_focus_obj(resetDiagnosticsCloseButton);
 #endif
 }
 
 void TFTView_320x240::dismissResetDiagnostics()
 {
+    lv_group_t *diagnosticsGroup = resetDiagnosticsGroup;
+    resetDiagnosticsGroup = nullptr;
     if (resetDiagnosticsCloseButton) {
         lv_group_remove_obj(resetDiagnosticsCloseButton);
         resetDiagnosticsCloseButton = nullptr;
@@ -1008,7 +1039,28 @@ void TFTView_320x240::dismissResetDiagnostics()
         lv_obj_delete(resetDiagnosticsPanel);
         resetDiagnosticsPanel = nullptr;
     }
+
+    const std::array<lv_indev_t *, 3> resetDiagnosticsInputs = {inputdriver->getKeyboard(), inputdriver->getPointer(),
+                                                                inputdriver->getEncoder()};
+    for (size_t i = 0; i < resetDiagnosticsInputs.size(); ++i) {
+        lv_indev_t *input = resetDiagnosticsInputs[i];
+        lv_group_t *group = resetDiagnosticsPreviousInputGroups[i] ? resetDiagnosticsPreviousInputGroups[i]
+                                                                   : resetDiagnosticsPreviousDefaultGroup;
+        if (!input)
+            continue;
+        lv_indev_set_group(input, group);
+        if (!group)
+            continue;
+        lv_obj_t *focused = lv_group_get_focused(group);
+        if (focused && !lv_obj_has_state(focused, LV_STATE_FOCUSED))
+            lv_obj_send_event(focused, LV_EVENT_FOCUSED, input);
+    }
+    lv_group_set_default(resetDiagnosticsPreviousDefaultGroup);
+    resetDiagnosticsPreviousInputGroups = {};
+    resetDiagnosticsPreviousDefaultGroup = nullptr;
     restoreActivePanelFocus();
+    if (diagnosticsGroup)
+        lv_group_delete(diagnosticsGroup);
 }
 
 static constexpr struct PagerTimezoneOption {
@@ -10249,6 +10301,9 @@ void TFTView_320x240::setGroupFocus(lv_obj_t *panel)
  */
 void TFTView_320x240::setInputGroup(lv_group_t *group, bool restoreFocusState)
 {
+    if (resetDiagnosticsGroup && group != resetDiagnosticsGroup)
+        return;
+
     // defocus old object in current group if it changed
     if (inputdriver->hasKeyboardDevice()) {
         lv_group_t *old_group = lv_indev_get_group(inputdriver->getKeyboard());

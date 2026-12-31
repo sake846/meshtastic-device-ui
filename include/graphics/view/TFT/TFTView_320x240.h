@@ -633,5 +633,8 @@ class TFTView_320x240 : public MeshtasticView, private NodeListActionSink
     bool virtualNodeListInputHadVisibleNodes = false;
     lv_obj_t *resetDiagnosticsPanel = nullptr;
     lv_obj_t *resetDiagnosticsCloseButton = nullptr;
+    std::array<lv_group_t *, 3> resetDiagnosticsPreviousInputGroups{};
+    lv_group_t *resetDiagnosticsPreviousDefaultGroup = nullptr;
+    lv_group_t *resetDiagnosticsGroup = nullptr;
     bool resetDiagnosticsShown = false;
 };
