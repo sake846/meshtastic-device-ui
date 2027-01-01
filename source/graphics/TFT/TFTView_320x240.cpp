@@ -70,6 +70,7 @@
 #include <vector>
 #if defined(ARDUINO_ARCH_ESP32)
 #include "esp_attr.h"
+#include "esp_core_dump.h"
 #include "esp_system.h"
 #endif
 
@@ -947,7 +948,8 @@ void TFTView_320x240::showResetDiagnostics()
         return;
 
     const int32_t width = std::min<int32_t>(lv_display_get_horizontal_resolution(displaydriver->getDisplay()) - 24, 296);
-    const int32_t height = std::min<int32_t>(lv_display_get_vertical_resolution(displaydriver->getDisplay()) - 24, 190);
+    const int32_t height = std::min<int32_t>(lv_display_get_vertical_resolution(displaydriver->getDisplay()) - 24,
+                                             reason == ESP_RST_PANIC ? 216 : 190);
     if (width < 180 || height < 120)
         return;
 
@@ -965,10 +967,44 @@ void TFTView_320x240::showResetDiagnostics()
         return;
     }
 
-    char details[128];
+    char details[384];
     lv_snprintf(details, sizeof(details), "Reset: %s (%d)\nBoot count: %lu\nFirmware: %s", resetReasonName(reason),
                 static_cast<int>(reason), static_cast<unsigned long>(bootCount),
                 firmware_version ? firmware_version : "unknown");
+#if defined(CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH) && CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && \
+    defined(CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF) && CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
+    if (reason == ESP_RST_PANIC) {
+        esp_core_dump_summary_t summary{};
+        if (esp_core_dump_get_summary(&summary) == ESP_OK) {
+            char panicReason[80] = {};
+            esp_core_dump_get_panic_reason(panicReason, sizeof(panicReason));
+            size_t used = std::strlen(details);
+            auto appendDetail = [&](const char *format, auto... values) {
+                if (used >= sizeof(details) - 1)
+                    return;
+                const int written = std::snprintf(details + used, sizeof(details) - used, format, values...);
+                if (written > 0)
+                    used = std::min(used + static_cast<size_t>(written), sizeof(details) - 1);
+            };
+            if (panicReason[0])
+                appendDetail("\nPanic: %.72s", panicReason);
+            appendDetail("\nTask: %.15s", summary.exc_task);
+            appendDetail("\nPC: 0x%08lX", static_cast<unsigned long>(summary.exc_pc));
+            appendDetail("\nCause: 0x%08lX Addr: 0x%08lX", static_cast<unsigned long>(summary.ex_info.exc_cause),
+                         static_cast<unsigned long>(summary.ex_info.exc_vaddr));
+            const size_t backtraceDepth = std::min<size_t>(summary.exc_bt_info.depth, 6);
+            for (size_t i = 0; i < backtraceDepth; ++i)
+                appendDetail(i % 2 == 0 ? "\nBT: 0x%08lX" : " 0x%08lX",
+                             static_cast<unsigned long>(summary.exc_bt_info.bt[i]));
+            if (summary.exc_bt_info.corrupted)
+                appendDetail("\nBacktrace may be incomplete");
+        } else {
+            const size_t used = std::strlen(details);
+            if (used < sizeof(details) - 1)
+                std::snprintf(details + used, sizeof(details) - used, "\nCore dump unavailable");
+        }
+    }
+#endif
 
     resetDiagnosticsPanel = lv_obj_create(lv_layer_top());
     if (!resetDiagnosticsPanel) {
@@ -998,6 +1034,10 @@ void TFTView_320x240::showResetDiagnostics()
     lv_label_set_text(body, details);
     lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(body, width - 36);
+    lv_obj_set_height(body, height - 82);
+    lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(body, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_set_style_text_color(body, lv_color_white(), LV_PART_MAIN);
     lv_obj_align(body, LV_ALIGN_TOP_LEFT, 0, 30);
 
