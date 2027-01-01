@@ -7563,7 +7563,6 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
 #if !defined(T_LORA_PAGER)
     lv_obj_set_scroll_on_focus(textLabel, true);
 #endif
-    lv_label_set_long_mode(textLabel, LV_LABEL_LONG_WRAP);
 
     if (entry.sent) {
         add_style_chat_message_style(textLabel);
