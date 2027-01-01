@@ -22,6 +22,8 @@ class ChatHistory
     static constexpr size_t window = 100;
     static constexpr size_t step = 25;
 
+    explicit ChatHistory(size_t pageSize = window, size_t pageStep = step) : pageSize(pageSize), pageStep(pageStep) {}
+
     void append(Entry entry, bool follow)
     {
         entries.push_back(std::move(entry));
@@ -52,22 +54,22 @@ class ChatHistory
     void latest()
     {
         end = entries.size();
-        begin = end > window ? end - window : 0;
+        begin = end > pageSize ? end - pageSize : 0;
     }
     bool older()
     {
         if (!begin)
             return false;
-        begin -= std::min(begin, step);
-        end = std::min(entries.size(), begin + window);
+        begin -= std::min(begin, pageStep);
+        end = std::min(entries.size(), begin + pageSize);
         return true;
     }
     bool newer()
     {
         if (end == entries.size())
             return false;
-        end += std::min(entries.size() - end, step);
-        begin = end > window ? end - window : 0;
+        end += std::min(entries.size() - end, pageStep);
+        begin = end > pageSize ? end - pageSize : 0;
         return true;
     }
     void setStatus(uint32_t requestId, LogMessage::MsgStatus status)
@@ -92,6 +94,8 @@ class ChatHistory
 
   private:
     std::vector<Entry, NodeStoreAllocator<Entry>> entries;
+    size_t pageSize;
+    size_t pageStep;
     size_t begin = 0;
     size_t end = 0;
 };

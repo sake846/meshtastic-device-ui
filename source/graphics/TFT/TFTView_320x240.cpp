@@ -78,6 +78,11 @@ static char configuredRingtone[231] = {};
 static char alertRingtoneDialogOriginal[231] = {};
 static bool alertRingtonePreviewChanged = false;
 static bool alertRingtoneDropdownInitializing = false;
+#if defined(HAS_QZSS_DCR)
+static constexpr size_t qzssChatPageSize = 10;
+static constexpr size_t qzssChatPageStep = 5;
+static constexpr size_t qzssMapAggregationLimit = 100;
+#endif
 #if defined(USE_I2S_BUZZER)
 static constexpr uint8_t defaultAlertVolume = 20;
 static uint8_t alertVolume = defaultAlertVolume;
@@ -7582,7 +7587,7 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
                 return;
             const auto body = std::string_view(selected.text.data(), selected.text.size()).substr(selected.bodyOffset);
             const auto &entries = history->second;
-            const size_t first = entries.size() > ChatHistory::window ? entries.size() - ChatHistory::window : 0;
+            const size_t first = entries.size() - std::min(entries.size(), qzssMapAggregationLimit);
             const auto issued = QzssMap::issueTime(body);
             const bool showAggregationNotice = !issued.empty() && source.entryIndex < first;
             auto *view = THIS;
@@ -7600,7 +7605,7 @@ lv_obj_t *TFTView_320x240::createChatBubble(lv_obj_t *container, const ChatHisto
                 const auto body = std::string_view(selected.text.data(), selected.text.size()).substr(selected.bodyOffset);
                 data.issued = QzssMap::issueTime(body);
                 data.training = body.starts_with("【訓練・試験】");
-                const size_t first = entries.size() > ChatHistory::window ? entries.size() - ChatHistory::window : 0;
+                const size_t first = entries.size() - std::min(entries.size(), qzssMapAggregationLimit);
                 if (data.issued.empty() || entryIndex < first) {
                     data.addReport(body);
                 } else {
@@ -9689,6 +9694,10 @@ lv_obj_t *TFTView_320x240::newMessageContainer(uint32_t from, uint32_t to, uint8
     // store new message container
     if (to == UINT32_MAX || from == 0) {
         channelGroup[ch] = container;
+#if defined(HAS_QZSS_DCR)
+        if (db.channel[ch].has_settings && std::strcmp(db.channel[ch].settings.name, "QZSS-DCR") == 0)
+            chatHistories.try_emplace(container, qzssChatPageSize, qzssChatPageStep);
+#endif
     } else {
         messages[from] = container;
     }
